@@ -1,0 +1,32 @@
+import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
+
+const config = ExtensionConfig(
+  id: 'ytm',
+  name: 'YouTube Music',
+  version: '1.1.1',
+  author: 'Musaic Extensions',
+  icon: 'icon.png',
+  entrypoint: 'YouTubeMusicExtension',
+  capabilities: [
+    MusicCapability.search,
+    MusicCapability.pagedSearch,
+    MusicCapability.tracks,
+    MusicCapability.artists,
+    MusicCapability.albums,
+    MusicCapability.lyrics,
+  ],
+  permissions: [
+    NetworkPermission(
+      origin: 'https://music.youtube.com',
+      methods: [HttpMethod.post],
+      paths: [
+        '/youtubei/v1/search',
+        '/youtubei/v1/next',
+        '/youtubei/v1/browse',
+      ],
+      requestHeaders: ['content-type', 'origin'],
+      allowBody: true,
+      maxResponseBytes: 524288,
+    ),
+  ],
+);
