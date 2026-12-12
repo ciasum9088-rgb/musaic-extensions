@@ -1,0 +1,12 @@
+name: musaic_netease_extension
+publish_to: none
+environment:
+  sdk: ^3.12.0
+dependencies:
+  musaic_public_catalog:
+    path: ../_public_catalog
+  musaic_netease:
+    path: ../../sdk/musaic_netease
+dev_dependencies:
+  http: ^1.7.0
+  pointycastle: ^4.0.0
