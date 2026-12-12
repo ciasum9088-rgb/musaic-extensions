@@ -1,0 +1,18 @@
+name: musaic_public_catalog
+description: Shared launcher and bridge for public Musaic catalog extensions.
+publish_to: none
+environment:
+  sdk: ^3.12.0
+dependencies:
+  cryptography: ^2.9.0
+  http: ^1.7.0
+  musaic_sdk:
+    path: ../../sdk/musaic_sdk
+  musaic_extension_compiler:
+    path: ../../../musaic/musaic_extension/packages/musaic_extension_compiler
+  musaic_extension_runtime:
+    path: ../../../musaic/musaic_extension/packages/musaic_extension_runtime
+  musaic_extension_runtime_flutter_eval:
+    path: ../../../musaic/musaic_extension/packages/musaic_extension_runtime_flutter_eval
+  musaic_extension_sdk:
+    path: ../../../musaic/musaic_extension/packages/musaic_extension_sdk
