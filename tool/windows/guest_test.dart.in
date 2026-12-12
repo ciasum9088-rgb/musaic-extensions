@@ -1,0 +1,315 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:musaic/features/lyrics/lyrics_formats.dart';
+import 'package:musaic/services/extensions/extension_library.dart';
+import 'package:musaic/services/extensions/extension_audio.dart';
+import 'package:musaic/services/extensions/extension_music_provider.dart';
+import 'package:musaic/services/music/music_provider.dart';
+import 'package:musaic/services/extensions/extension_session.dart';
+import 'package:musaic/storage/extensions/extension_files.dart';
+import 'package:musaic_extension_runtime/musaic_extension_runtime.dart';
+import 'package:musaic_extension_api/musaic_extension_api.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+class Memory implements ExtensionSessionStore {
+  Future<String?> read(String key) async => null;
+  Future<void> write(String key, String? value) async {}
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // Flutter tests intercept HttpClient by default. Exercise the real host transport.
+  HttpOverrides.global = null;
+  SharedPreferencesAsyncPlatform.instance =
+      InMemorySharedPreferencesAsync.empty();
+  final workspace = Directory(Platform.environment['MUSAIC_EXTENSIONS_ROOT']!);
+  final root = Directory('${Platform.environment['APPDATA']}/Deskbtm/Musaic');
+  final lib = ExtensionLibrary(
+    files: ExtensionFiles(supportDirectory: () async => root),
+  );
+  setUpAll(() async {
+    await lib.setEnabled(true);
+  });
+  final ids =
+      (Platform.environment['MUSAIC_GUEST_IDS'] ??
+              'bodian,netease,qq,kugou,qishui')
+          .split(',');
+  for (final id in ids) {
+    test('installed $id guest', () async {
+      final entry = lib.entryFor(id);
+      if (entry == null)
+        fail('Install dist/$id.musaic in Musaic before testing');
+      final signed = await ExtensionArtifact.read(
+        File('${workspace.path}/dist/$id.musaic'),
+      );
+      expect(
+        signed.fingerprint,
+        entry.fingerprint,
+        reason: 'Reinstall the current signed $id package',
+      );
+      print(
+        '$id installed ${entry.version}, ${entry.networkPermissionCount} rules',
+      );
+      await lib.select(id);
+      Future<ExtensionSession> open(ExtensionSessionPurpose purpose) =>
+          ExtensionSession.open(
+            lib,
+            entry,
+            purpose: purpose,
+            store: Memory(),
+            timeout: Duration(
+              seconds: purpose == ExtensionSessionPurpose.lyrics ? 8 : 30,
+            ),
+          );
+      final details = await open(ExtensionSessionPurpose.details);
+      const query = '周杰伦';
+      final tracks = MusicCapability.tracks;
+      final artists = MusicCapability.artists;
+      final albums = MusicCapability.albums;
+      try {
+        for (var i = 0; i < entry.networkPermissionCount; i++) {
+          if (id == 'bodian' && i > 3 || id == 'spotify' && i != 6) continue;
+          await details.setNetworkGrant(i, true);
+        }
+        expect(lib.usesSystemProxy(entry), isFalse);
+        if ((id == 'spotify' || id == 'ytm') &&
+            Platform.environment['MUSAIC_TEST_SYSTEM_PROXY'] == '1') {
+          await lib.setNetworkGrants(
+            entry,
+            await lib.networkGrants(entry),
+            systemProxy: true,
+          );
+        }
+        print('$id use system proxy=${lib.usesSystemProxy(entry)}');
+        final provider = ExtensionMusicProvider(lib, id, store: Memory());
+        await provider.initialize();
+        addTearDown(provider.dispose);
+        if (id == 'spotify') {
+          const url = 'https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b';
+          final song = (await provider.browse(
+            MusicKind.song,
+            text: url,
+          )).items.single;
+          expect(song.title, 'Blinding Lights');
+          print('Spotify public track ${song.title}');
+          final artist = (await provider.browse(
+            MusicKind.artist,
+            text: 'spotify:artist:1Xyo4u8uXC1ZmMpatF05PJ',
+          )).items.single;
+          final album = (await provider.browse(
+            MusicKind.album,
+            text: 'spotify:album:4yP0hdKOZPNshxUOjY0cZj',
+          )).items.single;
+          final playlist = (await provider.browse(
+            MusicKind.playlist,
+            text: 'spotify:playlist:37i9dQZF1DXcBWIGoYBM5M',
+          )).items.single;
+          print(
+            'Spotify public metadata ${artist.title} ${album.title} ${playlist.title}',
+          );
+          expect(playlist.reference.account, isNull);
+          final artwork = await details.query(
+            MusicCapability.artwork,
+            const CatalogQuery(
+              parent: ResourceId(
+                'spotify',
+                MusicResourceKind.track,
+                '0VjIjW4GlUZAMYd2vXMi3b',
+              ),
+            ),
+          );
+          expect(
+            (artwork.items.single as ArtworkReference).url,
+            startsWith('https://'),
+          );
+          await details.setNetworkGrant(6, false);
+          await expectLater(
+            provider.browse(MusicKind.song, text: url),
+            throwsA(predicate((e) => e.toString().contains('Network denied'))),
+          );
+          return;
+        }
+        if (id == 'ytm') {
+          const target = ResourceId(
+            'ytm',
+            MusicResourceKind.track,
+            '5NV6Rdv1a3I',
+          );
+          final found = await details.query(
+            tracks,
+            const CatalogQuery(item: target),
+          );
+          expect(found.items.single.ref.id, target.id);
+          print('YouTube Music track ${(found.items.single as Track).title}');
+          final link = await provider.browse(
+            MusicKind.song,
+            text: 'https://music.youtube.com/watch?v=5NV6Rdv1a3I',
+          );
+          expect(link.items.single.reference.id, target.id);
+          final artistHits = await provider.browse(
+            MusicKind.artist,
+            text: 'Daft Punk',
+          );
+          expect(artistHits.items, isNotEmpty);
+          const artist = ResourceId(
+            'ytm',
+            MusicResourceKind.artist,
+            'UC_kRDKYrUlrbtrSiyu5Tflg',
+          );
+          final profile = await details.query(
+            artists,
+            CatalogQuery(item: artist),
+          );
+          print(
+            'YouTube Music link ${link.items.single.title}, artist matches ${artistHits.items.length}, profile ${(profile.items.single as Artist).title}',
+          );
+          final hits = await provider.browse(MusicKind.song, text: 'Daft Punk');
+          final albumsPage = await details.query(
+            albums,
+            CatalogQuery(parent: artist),
+          );
+          final lyrics = await ExtensionLyricsCalls(
+            details.instance,
+          ).fetchLyrics(target.id);
+          final counts = {
+            'songs': hits.items.length,
+            'albums': albumsPage.items.length,
+            'lyrics': lyrics?.document?.lines.length ?? 0,
+          };
+          print('YouTube Music $counts');
+          expect(
+            counts.values,
+            everyElement(greaterThan(0)),
+            reason: 'YouTube Music guest results $counts',
+          );
+          return;
+        }
+        final results = await provider.browse(MusicKind.song, text: query);
+        final listed = results.items.first.tracks!.single;
+        print(
+          '$id player catalog ${results.items.length} ${listed.title} ${listed.duration} playable=${listed.playable}',
+        );
+        expect(listed.duration, greaterThan(Duration.zero));
+        expect(listed.playable, id == 'bodian');
+        final first = await details.query(tracks, CatalogQuery(text: query));
+        final song = first.items.first as Track;
+        print(
+          '$id search ${first.items.length}, ${song.title}, artist=${song.extra['artist']}, duration=${song.extra['durationMs']}',
+        );
+        expect(first.nextCursor, isNotNull);
+        final next = await details.query(
+          tracks,
+          CatalogQuery(text: query, cursor: first.nextCursor),
+        );
+        final newIds = next.items
+            .map((t) => t.ref.id)
+            .toSet()
+            .difference(first.items.map((t) => t.ref.id).toSet());
+        print('$id page 2 ${next.items.length} (${newIds.length} new)');
+        expect(newIds, isNotEmpty);
+        final exact = await details.query(tracks, CatalogQuery(item: song.ref));
+        expect(exact.items.single.ref.id, song.ref.id);
+        print('$id exact ${(exact.items.single as Track).title}');
+        final names = await details.query(artists, CatalogQuery(text: query));
+        final artist = names.items.first as Artist;
+        final artistInfo = (await details.query(
+          artists,
+          CatalogQuery(item: artist.ref),
+        )).items.single;
+        expect(artistInfo.ref.id, artist.ref.id);
+        final catalogue = await details.query(
+          tracks,
+          CatalogQuery(parent: artist.ref),
+        );
+        print(
+          '$id artists ${names.items.length}, ${artist.title} ${catalogue.items.length} tracks',
+        );
+        expect(catalogue.items, isNotEmpty);
+        if (entry.capabilities.contains(albums)) {
+          final choices = await details.query(
+            albums,
+            CatalogQuery(parent: artist.ref),
+          );
+          final album = choices.items.first as Album;
+          final info = await details.query(
+            albums,
+            CatalogQuery(item: album.ref),
+          );
+          expect(info.items.single.ref.id, album.ref.id);
+          final collection = await details.query(
+            tracks,
+            CatalogQuery(parent: album.ref),
+          );
+          print(
+            '$id albums ${choices.items.length}, ${album.title} ${collection.items.length} tracks',
+          );
+          expect(collection.items, isNotEmpty);
+        }
+        final lyrics = await open(ExtensionSessionPurpose.lyrics);
+        try {
+          final calls = ExtensionLyricsCalls(lyrics.instance);
+          final lookup = await calls.queryLyrics(
+            LyricsQuery(
+              kind: LyricsQueryKind.lookup,
+              recording: LyricsRecording(identifiers: {id: song.ref.id}),
+            ),
+          );
+          expect(lookup.first.id, song.ref.id);
+          final payload = await calls.fetchLyrics(lookup.first.id);
+          final doc = await LyricsFormats().decode(payload!);
+          final timed = doc.lines
+              .where(
+                (l) => l.timing.startUs != null && l.text.trim().isNotEmpty,
+              )
+              .length;
+          final units = doc.lines.fold<int>(
+            0,
+            (n, line) => n + line.units.length,
+          );
+          print(
+            '$id ${payload.format} parsed ${doc.lines.length} lines, $timed timed lines, $units units',
+          );
+          expect(timed, greaterThan(0));
+          if (payload.format == 'qrc' || payload.format == 'yrc')
+            expect(units, greaterThan(0));
+        } finally {
+          await lyrics.close();
+        }
+        final music = await open(ExtensionSessionPurpose.music);
+        addTearDown(music.close);
+        expect(music.host.network.isGranted(0), isTrue);
+        if (id == 'bodian') {
+          final resource = await music.instance.resolveTrack(song.ref);
+          final source = await openExtensionAudio(music.host.network, resource);
+          final file = File.fromUri(source.uri);
+          final bytes = await file.readAsBytes().whenComplete(source.close!);
+          expect(await file.exists(), isFalse);
+          print('bodian ${resource.kind} ${bytes.length} bytes');
+          expect(resource.kind, PlaybackKind.preview);
+          final process = await Process.start(
+            File('${workspace.path}/.lab/windows/pcm_check.exe').absolute.path,
+            [],
+          );
+          final output = process.stdout.transform(utf8.decoder).join();
+          final err = process.stderr.transform(utf8.decoder).join();
+          process.stdin.add(bytes);
+          await process.stdin.close();
+          print(await output);
+          expect(await process.exitCode, 0, reason: await err);
+        }
+        final catalogRule = id == 'qishui' ? 1 : 0;
+        await details.setNetworkGrant(catalogRule, false);
+        expect(music.host.network.isGranted(catalogRule), isFalse);
+        await expectLater(
+          provider.browse(MusicKind.song, text: query),
+          throwsA(predicate((e) => e.toString().contains('Network denied'))),
+        );
+        print('$id guest PASS');
+      } finally {
+        await details.close();
+      }
+    }, timeout: const Timeout(Duration(minutes: 3)));
+  }
+}

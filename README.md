@@ -1,0 +1,75 @@
+# Musaic 音乐源扩展
+
+## Windows 打包与安装
+
+同级检出 `musaic` 和 `musaic-extensions`，使用 [Musaic 指定的 Dart 和 Flutter 版本](../musaic/mise.toml)。在本仓库根目录执行以下 PowerShell 命令。脚本调用同级 Lab 的 V1 源码打包器并逐个验签，输出到 `dist/`。
+
+```powershell
+.\tool\build_windows.ps1
+```
+
+在 Musaic 的「设置 → 实验室」打开「音乐源拓展」，按提示确认后用「从.musaic安装」选择文件。点击已安装项，在详情页按需授权并查询。首次安装固定该 ID 的公钥，后续更新复用 `%USERPROFILE%\.musaic\keys\plugin-<id>.key`。只分发 `.musaic`，请单独备份私钥。[宿主打包文档](../musaic/musaic_extension/docs/extension-development.md) · [安装说明](../musaic/musaic_extension/docs/usage.md)
+
+七个包均内置签名 PNG，实验室和音乐源列表可离线显示。波点、酷狗、网易云、汽水、QQ 音乐及 Spotify 使用 [Folia-rust 的平台图标](https://github.com/Techuouo520/Folia-rust/tree/8ad439f92a635ad1873e3f676951f774e2a85279/assets/platforms)，YouTube Music 使用[官方站点图标](https://music.youtube.com/img/favicon_144.png)。更新已安装的包会改变签名指纹，需重新确认网络授权。
+
+## 默认包与开发体验报告
+
+**QQ 音乐、网易云音乐和酷狗音乐从 1.1.0 起默认直连。** 安装 `dist/` 中的签名文件即可使用访客曲库和歌词，无需部署服务或配置 `--loopback`。从旧版升级时，使用原密钥签名并在详情页重新授权平台域名。三个默认包均未声明播放和账号能力。
+
+以下为 Windows 本机验证范围。每个插件的 README 包含构建命令、实测结果和宿主接入问题。
+
+| 插件 | 默认构建 | 已验证与限制 |
+| --- | --- | --- |
+| [波点](extensions/bodian/README.md) | 直连 | 1.1.1 修复分页。63 行逐字歌词，试听解码 29.062 秒，扫码至等待和取消。 |
+| [网易云](extensions/netease/README.md) | 直连 | 单曲、艺人、专辑和 33 行带时间戳的 LRC。 |
+| [QQ 音乐](extensions/qq/README.md) | 直连 | 1.1.1 修复 QRC 在宿主解析时丢失换行的问题。69 行、576 个计时单元。 |
+| [酷狗](extensions/kugou/README.md) | 直连 | 单曲、艺人、专辑及 KRC 转 YRC，69 行、569 个计时单元。 |
+| [汽水](extensions/qishui/README.md) | 直连 | 单曲、艺人和 12 行逐字歌词。无专辑或音频能力。 |
+| [Spotify](extensions/spotify/README.md) | 公开链接和 Token 登录 | 1.2.0 在系统代理下验证曲目、艺人、专辑、歌单及封面地址。账号操作仅模拟。 |
+| [YouTube Music](extensions/ytm/README.md) | 访客 | 1.1.1 在系统代理下可按链接查询单曲并检索艺人。样本的关键词搜歌、专辑列表和歌词仍为空。 |
+
+## Windows 真机访客复测
+
+先安装与 `dist/` 指纹一致的包。同级 Musaic 需完成 Flutter 依赖准备。波点解码检查需要 Visual Studio C++ 桌面开发工具和 Windows SDK。
+
+```powershell
+.\tool\test_windows.ps1 -Ids bodian,netease,qq,kugou,qishui
+.\tool\test_windows.ps1 -Ids spotify,ytm -SystemProxy
+```
+
+[脚本](tool/test_windows.ps1)通过真实 Musaic 服务打开 Windows 安装目录中的签名包。测试仅在内存中选择音源和授予规则，不读取账号，不改实际偏好。使用真实 HTTP、播放器曲库、歌词解析器及 Windows Media Foundation。测试只解码试听，不通过扬声器播放。缺少预期数据会返回非零状态。平台内容和网络情况会改变结果。
+
+Windows 和 macOS 在「实验室 → 插件详情 → 网络访问」中可单独开启「使用系统代理」，**默认关闭**。脚本的 `-SystemProxy` 只对 Spotify 和 YouTube Music 的测试会话启用。支持系统手动配置的 HTTP 代理，未接入 PAC、SOCKS 或代理认证。macOS 原生接口尚未实机验证。详见[权限模型](../musaic/musaic_extension/docs/permission-model.md)。
+
+## 验证三家直连包
+
+完成构建后在仓库根目录运行以下命令。第一条测试使用模拟传输，第二条会向三个音乐平台发送访客查询「周杰伦」。两者均验签、编译并运行实际签名包，检查授权前拒绝、翻页、精确查歌、歌词、艺人、专辑和撤权。第三条测试在本地核对歌词解压、校验和与输出上限。需要单独验证一个平台时，可在 `direct_fixture.dart` 命令末尾加 `qq`、`netease` 或 `kugou`。
+
+```powershell
+Push-Location extensions/_public_catalog
+try {
+  dart pub get
+  dart run test/direct_fixture.dart
+  dart run test/direct_fixture.dart --live
+  dart run test/lyric_inflate_fixture.dart
+} finally {
+  Pop-Location
+}
+```
+
+Musaic 现在按安装包指纹同步详情、播放器和歌词会话的网络授权。撤销立即生效，换包需重新授权。
+
+## 可选中转和 Spotify 应用
+
+只有显式指定 `-RelayOrigins` 的音乐源会构建成中转版。下面的域名是示例，需替换为实际部署的 HTTPS 来源。中转版和直连版共用插件 ID，安装任一版本会替换另一版本。若同时保留两份产物，请将中转版输出到单独目录。Lab 的 `.test` 域名只适用于命令行配合 `--loopback` 的本机联调。
+
+```powershell
+$relays = @{
+    netease = 'https://netease.example.org'
+    kugou = 'https://kugou.example.org'
+    qq = 'https://qq.example.org'
+}
+.\tool\build_windows.ps1 -RelayOrigins $relays -OutputDirectory .\dist\relay
+```
+
+Spotify 公开链接可免登录查询，账号功能默认使用 Token 登录。可用 `-SpotifyClientId` 指定公开 Client ID 构建 PKCE 版。如需单独指定 Dart 路径，传入 `-Dart`。本次 Windows 验证在 PowerShell 当前会话中设置了 `$env:PUB_HOSTED_URL = 'https://pub.dev'`。依赖已缓存时，可传入 `-Offline` 让 `pub get` 使用本地缓存。详见[构建脚本](tool/build_windows.ps1)和[原生 SDK 说明](sdk/README.md)。
