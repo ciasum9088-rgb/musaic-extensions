@@ -1,0 +1,10 @@
+name: musaic_sdk
+description: Shared Dart client, models and sessions for Musaic music providers.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.10.0
+dependencies:
+  crypto: ^3.0.6
+  http: ^1.4.0

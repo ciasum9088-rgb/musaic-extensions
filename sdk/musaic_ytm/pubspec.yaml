@@ -1,0 +1,11 @@
+name: musaic_ytm
+description: Pure Dart API SDK for YouTube Music.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.10.0
+dependencies:
+  crypto: ^3.0.6
+  musaic_sdk:
+    path: ../musaic_sdk

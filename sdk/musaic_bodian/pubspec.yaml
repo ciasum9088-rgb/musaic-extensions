@@ -1,0 +1,12 @@
+name: musaic_bodian
+description: Pure Dart API SDK for Bodian Music.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.10.0
+dependencies:
+  crypto: ^3.0.8
+  http: ^1.6.0
+  musaic_sdk:
+    path: ../musaic_sdk

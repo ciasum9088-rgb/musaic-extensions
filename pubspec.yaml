@@ -1,0 +1,14 @@
+name: musaic_extensions
+description: Workspace for the Musaic music provider SDKs and extensions.
+publish_to: none
+environment:
+  sdk: ^3.10.0
+workspace:
+  - sdk/musaic_sdk
+  - sdk/musaic_netease
+  - sdk/musaic_kugou
+  - sdk/musaic_qq
+  - sdk/musaic_bodian
+  - sdk/musaic_ytm
+  - sdk/musaic_spotify
+  - sdk/musaic_qishui

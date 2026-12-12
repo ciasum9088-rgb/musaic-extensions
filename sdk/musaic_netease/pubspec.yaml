@@ -1,0 +1,13 @@
+name: musaic_netease
+description: Pure Dart API SDK for NetEase Cloud Music.
+version: 0.1.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: ^3.10.0
+dependencies:
+  crypto: ^3.0.8
+  http: ^1.6.0
+  pointycastle: ^4.0.0
+  musaic_sdk:
+    path: ../musaic_sdk
