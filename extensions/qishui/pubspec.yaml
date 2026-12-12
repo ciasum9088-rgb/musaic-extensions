@@ -1,0 +1,19 @@
+name: musaic_qishui_extension
+publish_to: none
+environment:
+  sdk: ^3.12.0
+dependencies:
+  musaic_extension_sdk:
+    path: ../../../musaic/musaic_extension/packages/musaic_extension_sdk
+  musaic_public_catalog:
+    path: ../_public_catalog
+  musaic_qishui:
+    path: ../../sdk/musaic_qishui
+dev_dependencies:
+  http: ^1.7.0
+  musaic_extension_compiler:
+    path: ../../../musaic/musaic_extension/packages/musaic_extension_compiler
+  musaic_extension_runtime:
+    path: ../../../musaic/musaic_extension/packages/musaic_extension_runtime
+  musaic_extension_runtime_flutter_eval:
+    path: ../../../musaic/musaic_extension/packages/musaic_extension_runtime_flutter_eval
