@@ -1,0 +1,21 @@
+name: musaic_bodian_extension
+publish_to: none
+environment:
+  sdk: ^3.12.0
+dependencies:
+  musaic_bodian:
+    path: ../../sdk/musaic_bodian
+  musaic_extension_sdk:
+    path: ../../../musaic/musaic_extension/packages/musaic_extension_sdk
+dev_dependencies:
+  cryptography: ^2.9.0
+  crypto: ^3.0.8
+  extrt_compiler:
+    path: ../../../musaic/packages/extrt/extrt_compiler
+  http: ^1.7.0
+  musaic_extension_compiler:
+    path: ../../../musaic/musaic_extension/packages/musaic_extension_compiler
+  musaic_extension_runtime:
+    path: ../../../musaic/musaic_extension/packages/musaic_extension_runtime
+  musaic_extension_runtime_flutter_eval:
+    path: ../../../musaic/musaic_extension/packages/musaic_extension_runtime_flutter_eval
