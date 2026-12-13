@@ -2,13 +2,13 @@
 
 ## Windows 打包与安装
 
-同级检出 `musaic` 和 `musaic-extensions`，使用 [Musaic 指定的 Dart 和 Flutter 版本](../musaic/mise.toml)。在本仓库根目录执行以下 PowerShell 命令。脚本调用同级 Lab 的 V1 源码打包器并逐个验签，输出到 `dist/`。
+同级检出 `musaic` 和 `musaic-extensions`，使用 Musaic 指定的 Dart 和 Flutter 版本（`../musaic/mise.toml`）。先在 `musaic/musaic_extension` 目录执行 `dart pub get`，再回到 `musaic-extensions` 根目录执行以下 PowerShell 命令。脚本调用同级 Lab 的 V1 源码打包器并逐个验签，输出到 `dist/`。
 
 ```powershell
 .\tool\build_windows.ps1
 ```
 
-在 Musaic 的「设置 → 实验室」打开「音乐源拓展」，按提示确认后用「从.musaic安装」选择文件。点击已安装项，在详情页按需授权并查询。首次安装固定该 ID 的公钥，后续更新复用 `%USERPROFILE%\.musaic\keys\plugin-<id>.key`。只分发 `.musaic`，请单独备份私钥。[宿主打包文档](../musaic/musaic_extension/docs/extension-development.md) · [安装说明](../musaic/musaic_extension/docs/usage.md)
+在 Musaic 的「设置 → 实验室」打开「音乐源拓展」，按提示确认后用「从.musaic安装」选择文件。点击已安装项，在详情页按需授权并查询。首次安装固定该 ID 的公钥，后续更新复用 `%USERPROFILE%\.musaic\keys\plugin-<id>.key`。只分发 `.musaic`，请单独备份私钥。宿主打包文档（`../musaic/musaic_extension/docs/extension-development.md`） · 安装说明（`../musaic/musaic_extension/docs/usage.md`）
 
 七个包均内置签名 PNG，实验室和音乐源列表可离线显示。波点、酷狗、网易云、汽水、QQ 音乐及 Spotify 使用 [Folia-rust 的平台图标](https://github.com/Techuouo520/Folia-rust/tree/8ad439f92a635ad1873e3f676951f774e2a85279/assets/platforms)，YouTube Music 使用[官方站点图标](https://music.youtube.com/img/favicon_144.png)。更新已安装的包会改变签名指纹，需重新确认网络授权。
 
@@ -39,11 +39,11 @@
 
 [脚本](tool/test_windows.ps1)通过真实 Musaic 服务打开 Windows 安装目录中的签名包。测试仅在内存中选择音源和授予规则，不读取账号，不改实际偏好。使用真实 HTTP、播放器曲库、歌词解析器及 Windows Media Foundation。测试只解码试听，不通过扬声器播放。缺少预期数据会返回非零状态。平台内容和网络情况会改变结果。
 
-Windows 和 macOS 在「实验室 → 插件详情 → 网络访问」中可单独开启「使用系统代理」，**默认关闭**。脚本的 `-SystemProxy` 只对 Spotify 和 YouTube Music 的测试会话启用。支持系统手动配置的 HTTP 代理，未接入 PAC、SOCKS 或代理认证。macOS 原生接口尚未实机验证。详见[权限模型](../musaic/musaic_extension/docs/permission-model.md)。
+Windows 和 macOS 在「实验室 → 插件详情 → 网络访问」中可单独开启「使用系统代理」，**默认关闭**。脚本的 `-SystemProxy` 只对 Spotify 和 YouTube Music 的测试会话启用。支持系统手动配置的 HTTP 代理，未接入 PAC、SOCKS 或代理认证。macOS 原生接口尚未实机验证。详见权限模型（`../musaic/musaic_extension/docs/permission-model.md`）。
 
 ## 验证三家直连包
 
-完成构建后在仓库根目录运行以下命令。第一条测试使用模拟传输，第二条会向三个音乐平台发送访客查询「周杰伦」。两者均验签、编译并运行实际签名包，检查授权前拒绝、翻页、精确查歌、歌词、艺人、专辑和撤权。第三条测试在本地核对歌词解压、校验和与输出上限。需要单独验证一个平台时，可在 `direct_fixture.dart` 命令末尾加 `qq`、`netease` 或 `kugou`。
+完成构建后在仓库根目录运行以下命令。`direct_fixture.dart` 默认使用模拟响应，加上 `--live` 后会向三个音乐平台发送访客查询「周杰伦」。两种模式均验签、编译并运行实际签名包，检查授权前拒绝、翻页、精确查歌、歌词、艺人、专辑和撤权。`lyric_inflate_fixture.dart` 在本地检查歌词解压、校验和与输出上限。需要单独验证一个平台时，可在 `direct_fixture.dart` 命令末尾加 `qq`、`netease` 或 `kugou`。
 
 ```powershell
 Push-Location extensions/_public_catalog

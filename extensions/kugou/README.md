@@ -20,7 +20,7 @@ try {
 }
 ```
 
-在 Musaic「设置 → 实验室」中开启「音乐源拓展」，按提示确认，点「从.musaic安装」。旧版用户使用原签名密钥构建并覆盖安装，更新后在详情页重新授权。只分发签名包，私钥请单独备份。参见[打包与签名说明](../../../musaic/musaic_extension/docs/extension-development.md#3-打包与分发)。
+在 Musaic「设置 → 实验室」中开启「音乐源拓展」，按提示确认，点「从.musaic安装」。旧版用户使用原签名密钥构建并覆盖安装，更新后在详情页重新授权。只分发签名包，私钥请单独备份。参见打包与签名说明（`../../../musaic/musaic_extension/docs/extension-development.md`）。
 
 ## 直连权限
 
@@ -57,7 +57,7 @@ try {
 
 实测搜索「周杰伦」前两页各 20 首，第二页新增 20 首。《发如雪》时长 299 秒，KRC 转为 YRC 后，宿主解析出 69 行、569 个计时单元。单曲、艺人、专辑详情及关联曲目均通过。此包未声明播放。
 
-同一安装包在详情页授权后，[播放器会话](../../../musaic/lib/services/extensions/extension_session.dart)会同步已批准的规则，撤销立即生效，包指纹改变后重新授权。[曲库适配器](../../../musaic/lib/services/extensions/extension_music_provider.dart)已保留歌曲时长。Windows 和 macOS 的系统代理开关按插件保存，默认关闭。本次使用 Windows 已安装签名包，由真实宿主发起访客请求。[复测脚本](../../tool/test_windows.ps1)
+同一安装包在详情页授权后，播放器会话（`../../../musaic/lib/services/extensions/extension_session.dart`）会同步已批准的规则，撤销立即生效，包指纹改变后重新授权。曲库适配器（`../../../musaic/lib/services/extensions/extension_music_provider.dart`）已保留歌曲时长。Windows 和 macOS 的系统代理开关按插件保存，默认关闭。本次使用 Windows 已安装签名包，由真实宿主发起访客请求。[复测脚本](../../tool/test_windows.ps1)
 
 ### 其他接入记录
 
@@ -96,4 +96,4 @@ Lab 调用中转包时添加 `--grant=0` 和 `--loopback=https://kugou-relay.tes
 | 本地调试与签名 | Lab CLI 可以将签名中的中转 HTTPS 来源映射到本机端口，也支持离线响应夹具。主应用验证包内作者签名，访问中转仍需公网 HTTPS。 |
 | 播放 | 媒体来源按精确域名声明与授权，域名变化时需要更新签名规则。宿主现已接入媒体下载授权，本平台未实测音频播放。 |
 
-[网络权限](../../../musaic/musaic_extension/docs/permission-model.md) · [原生 SDK](../../sdk/musaic_kugou/lib/musaic_kugou.dart)
+网络权限（`../../../musaic/musaic_extension/docs/permission-model.md`） · [原生 SDK](../../sdk/musaic_kugou/lib/musaic_kugou.dart)

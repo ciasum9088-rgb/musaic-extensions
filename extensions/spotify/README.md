@@ -28,7 +28,7 @@ try {
 }
 ```
 
-Lab 自动创建并复用 `%USERPROFILE%\.musaic\keys\plugin-spotify.key`。只分发 V1 源码包。在 Windows Musaic 的「设置 → 实验室」开启「音乐源拓展」后选择「从.musaic安装」。首次安装记录包内公钥，同 ID 更新须沿用原私钥。[打包与密钥备份](../../../musaic/musaic_extension/docs/extension-development.md#3-打包与分发)
+Lab 自动创建并复用 `%USERPROFILE%\.musaic\keys\plugin-spotify.key`。只分发 V1 源码包。在 Windows Musaic 的「设置 → 实验室」开启「音乐源拓展」后选择「从.musaic安装」。首次安装记录包内公钥，同 ID 更新须沿用原私钥。打包与密钥备份（`../../../musaic/musaic_extension/docs/extension-development.md`）
 
 登录前先授权 API 读取规则。写收藏需另外授权 `PUT` 和 `DELETE /v1/me/library`。封面使用独立只读规则，账号凭据只发送到 `api.spotify.com`。
 
@@ -48,7 +48,7 @@ dart run test/runtime_fixture.dart ../../dist/spotify.musaic
 
 Windows 已安装的 1.2.0 签名包，直连 `open.spotify.com` 在 5 秒后超时。只在测试进程中为 Spotify 启用系统代理，通过 Musaic 播放器查到《Blinding Lights》、The Weeknd、《After Hours》和 Today’s Top Hits，实际取得曲目封面 HTTPS 地址。撤销规则 6 后请求被拒绝。没有使用真实账号，登录、刷新及收藏写入只用模拟服务测试。未声明音频播放。
 
-[系统代理](../../../musaic/lib/services/extensions/extension_system_proxy.dart)已接入 Windows 和 macOS 的插件详情页，默认关闭。开关按安装包指纹保存，不会代替访问授权。macOS 仍需实机验证。[Windows 复测](../../tool/test_windows.ps1)
+系统代理（`../../../musaic/lib/services/extensions/extension_system_proxy.dart`）已接入 Windows 和 macOS 的插件详情页，默认关闭。开关按安装包指纹保存，不会代替访问授权。macOS 仍需实机验证。[Windows 复测](../../tool/test_windows.ps1)
 
 ### 其他接入记录
 
@@ -56,7 +56,7 @@ Windows 已安装的 1.2.0 签名包，直连 `open.spotify.com` 在 5 秒后超
 
 | 接入点 | 实际表现与影响 |
 | --- | --- |
-| 会话授权 | 已修复无歌词能力的扩展重新打开详情页时丢失授权的问题。[ExtensionSession](../../../musaic/lib/services/extensions/extension_session.dart) 现在向同一安装包的详情和音乐会话同步已批准规则，换包后重新授权。 |
+| 会话授权 | 已修复无歌词能力的扩展重新打开详情页时丢失授权的问题。ExtensionSession（`../../../musaic/lib/services/extensions/extension_session.dart`） 现在向同一安装包的详情和音乐会话同步已批准规则，换包后重新授权。 |
 | OAuth 调试 | Lab 的 `call` 可授权网络规则，但默认宿主没有账号及浏览器回调配置。`inspect` 可确认签名及权限，完整登录测试需要自己在运行时测试里注入 `ExtensionAccount`，或者在受支持平台安装开发宿主。为 `call` 增加可选 PKCE 会话入口能缩短排查流程。 |
 | 签名账号配置 | Client ID 属于签名配置，默认 CLI 直接读取 `config.dart` 的常量。每个 Spotify 应用使用自己的 ID，构建时需要把入口源码、配置和图标复制到临时目录并替换占位值，再调用 Lab。固定回调可在 Spotify 注册，当前没有为固定回调和 Client ID 提供构建参数的官方入口。 |
 | SDK 复用 | `musaic_spotify` 把 HTTP、`dart:io` 回调、令牌刷新和响应映射放在同一个入口文件。普通作者编译限制导入，已安装扩展则从宿主接口接收请求和凭据管理。本插件在宿主接口上实现 Web API 映射。可独立导入的纯数据映射层能减少这部分重复。 |

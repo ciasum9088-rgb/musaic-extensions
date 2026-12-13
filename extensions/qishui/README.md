@@ -21,7 +21,7 @@ try {
 }
 ```
 
-Lab 自动创建并复用 `%USERPROFILE%\.musaic\keys\plugin-qishui.key`。只分发 V1 源码包。在 Windows Musaic 的「设置 → 实验室」开启「音乐源拓展」后选择「从.musaic安装」。首次安装记录包内公钥，同 ID 更新须沿用原私钥。[打包与密钥备份](../../../musaic/musaic_extension/docs/extension-development.md#3-打包与分发)
+Lab 自动创建并复用 `%USERPROFILE%\.musaic\keys\plugin-qishui.key`。只分发 V1 源码包。在 Windows Musaic 的「设置 → 实验室」开启「音乐源拓展」后选择「从.musaic安装」。首次安装记录包内公钥，同 ID 更新须沿用原私钥。打包与密钥备份（`../../../musaic/musaic_extension/docs/extension-development.md`）
 
 ## 验证
 
@@ -49,7 +49,7 @@ dart run bin/relay.dart 8791
 
 实测搜索「周杰伦」前两页各 20 首，第二页新增 20 首。首曲《发如雪（杰伦）》时长 112,640 毫秒，宿主解析出 12 行 YRC、113 个计时单元。艺人详情与 10 首关联曲目通过。规则 0 只用于取得访客令牌，令牌有效时撤销该规则不会中断已有查询。撤销曲库规则 1 后，播放器的新请求立即被拒绝。此包不支持专辑或播放。
 
-同一安装包在详情页授权后，[播放器会话](../../../musaic/lib/services/extensions/extension_session.dart)会同步已批准的规则，撤销立即生效，包指纹改变后重新授权。[曲库适配器](../../../musaic/lib/services/extensions/extension_music_provider.dart)已保留歌曲时长。Windows 和 macOS 的系统代理开关按插件保存，默认关闭。本次使用 Windows 已安装签名包，由真实宿主发起访客请求。[复测脚本](../../tool/test_windows.ps1)
+同一安装包在详情页授权后，播放器会话（`../../../musaic/lib/services/extensions/extension_session.dart`）会同步已批准的规则，撤销立即生效，包指纹改变后重新授权。曲库适配器（`../../../musaic/lib/services/extensions/extension_music_provider.dart`）已保留歌曲时长。Windows 和 macOS 的系统代理开关按插件保存，默认关闭。本次使用 Windows 已安装签名包，由真实宿主发起访客请求。[复测脚本](../../tool/test_windows.ps1)
 
 ### 其他接入记录
 
@@ -63,4 +63,4 @@ dart run bin/relay.dart 8791
 | 真实上游调试 | Lab CLI 的 `--loopback` 可将已签名的 HTTPS 来源映射到本机中转端口，`--mock` 可测试响应体积和错误条件。只有选用中转版时，主应用才需要可公开访问的 HTTPS 中转。 |
 | 播放与安装 | 访客样本未取得明文地址，默认包只声明曲库和歌词。宿主现已接入媒体下载授权，本平台未实测音频播放。 |
 
-参见[作者开发指南](../../../musaic/musaic_extension/docs/extension-development.md)、[网络权限](../../../musaic/musaic_extension/docs/permission-model.md)和[汽水音乐 SDK](../../sdk/musaic_qishui/lib/musaic_qishui.dart)。
+参见作者开发指南（`../../../musaic/musaic_extension/docs/extension-development.md`）、网络权限（`../../../musaic/musaic_extension/docs/permission-model.md`）和[汽水音乐 SDK](../../sdk/musaic_qishui/lib/musaic_qishui.dart)。

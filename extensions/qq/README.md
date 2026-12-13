@@ -20,7 +20,7 @@ try {
 }
 ```
 
-在 Musaic「设置 → 实验室」中开启「音乐源拓展」，按提示确认，点「从.musaic安装」。旧版用户使用原签名密钥构建并覆盖安装，更新后在详情页重新授权。只分发签名包，私钥请单独备份。参见[打包与签名说明](../../../musaic/musaic_extension/docs/extension-development.md#3-打包与分发)。
+在 Musaic「设置 → 实验室」中开启「音乐源拓展」，按提示确认，点「从.musaic安装」。旧版用户使用原签名密钥构建并覆盖安装，更新后在详情页重新授权。只分发签名包，私钥请单独备份。参见打包与签名说明（`../../../musaic/musaic_extension/docs/extension-development.md`）。
 
 ## 直连权限
 
@@ -55,7 +55,7 @@ try {
 
 1.1.1 修复 QRC 在原始响应中有 69 行，进入播放器却只剩一行的问题。XML 解析器会把属性中的换行归一为空格。现将 `LyricContent` 中的换行编码为字符引用，保留原有 XML 实体。实测《发如雪》解析出 69 行、576 个计时单元，时长 299 秒。搜索「周杰伦」第二页新增 20 首，单曲、艺人和专辑详情及曲目通过。中途一次搜索上游返回 `0/2001`，后续多轮通过，发生频率未知。此包未声明播放。
 
-同一安装包在详情页授权后，[播放器会话](../../../musaic/lib/services/extensions/extension_session.dart)会同步已批准的规则，撤销立即生效，包指纹改变后重新授权。[曲库适配器](../../../musaic/lib/services/extensions/extension_music_provider.dart)已保留歌曲时长。Windows 和 macOS 的系统代理开关按插件保存，默认关闭。本次使用 Windows 已安装签名包，由真实宿主发起访客请求。[复测脚本](../../tool/test_windows.ps1)
+同一安装包在详情页授权后，播放器会话（`../../../musaic/lib/services/extensions/extension_session.dart`）会同步已批准的规则，撤销立即生效，包指纹改变后重新授权。曲库适配器（`../../../musaic/lib/services/extensions/extension_music_provider.dart`）已保留歌曲时长。Windows 和 macOS 的系统代理开关按插件保存，默认关闭。本次使用 Windows 已安装签名包，由真实宿主发起访客请求。[复测脚本](../../tool/test_windows.ps1)
 
 ### 其他接入记录
 
@@ -95,4 +95,4 @@ Lab 调用中转包时添加 `--grant=0` 和 `--loopback=https://qq-relay.test=8
 | Windows 详情页 | 在当前 Windows Release 中，进入 QQ 音乐详情可看到开关和曲库筛选，但白色页面上的网络规则文字与分组标题难以辨认，授权时无法核对目标。建议让详情页沿用设置窗口的主题。 |
 | 播放与安装 | 曲库包可通过 CLI 验签。宿主现已接入媒体下载授权，本平台未实测音频播放。 |
 
-[网络权限](../../../musaic/musaic_extension/docs/permission-model.md) · [原生 SDK](../../sdk/musaic_qq/lib/musaic_qq.dart)
+网络权限（`../../../musaic/musaic_extension/docs/permission-model.md`） · [原生 SDK](../../sdk/musaic_qq/lib/musaic_qq.dart)

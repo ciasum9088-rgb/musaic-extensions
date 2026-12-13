@@ -23,7 +23,7 @@ try {
 }
 ```
 
-Lab 自动创建并复用 `%USERPROFILE%\.musaic\keys\plugin-ytm.key`。只分发 V1 源码包。在 Windows Musaic 的「设置 → 实验室」开启「音乐源拓展」后选择「从.musaic安装」。首次安装记录包内公钥，同 ID 更新须沿用原私钥。[打包与密钥备份](../../../musaic/musaic_extension/docs/extension-development.md#3-打包与分发)
+Lab 自动创建并复用 `%USERPROFILE%\.musaic\keys\plugin-ytm.key`。只分发 V1 源码包。在 Windows Musaic 的「设置 → 实验室」开启「音乐源拓展」后选择「从.musaic安装」。首次安装记录包内公钥，同 ID 更新须沿用原私钥。打包与密钥备份（`../../../musaic/musaic_extension/docs/extension-development.md`）
 
 ## 验证
 
@@ -46,9 +46,9 @@ dart run test/runtime_fixture.dart ../../dist/ytm.musaic --live
 | 接入点 | 实际表现与影响 |
 | --- | --- |
 | 签名网络选项 | 使用手册已注明请求头、正文与响应选项。YouTube Music 以同一条授权规则声明 JSON POST 所需的头和正文。 |
-| 网络与代理 | [Musaic 会话](../../../musaic/lib/services/extensions/extension_session.dart) 按签名包共享授权，详情页可选择系统代理，Windows 和 macOS 默认关闭。实测 Windows HTTP CONNECT 可用，macOS 未实机验证。 |
+| 网络与代理 | Musaic 会话（`../../../musaic/lib/services/extensions/extension_session.dart`） 按签名包共享授权，详情页可选择系统代理，Windows 和 macOS 默认关闭。实测 Windows HTTP CONNECT 可用，macOS 未实机验证。 |
 | 响应大小 | 已声明 512 KiB 上限，移动端歌词查询仅取 `contents`，避免读取无关框架数据。 |
 | SDK 复用 | `musaic_ytm` 依赖 `dart:io`、原生 HTTP 客户端和 OAuth 回调监听。主应用只提供已登记依赖。本扩展通过 `ExtensionContext` 发请求，并在扩展入口解析公开端点的响应。 |
 | 登录与播放 | 当前 Musaic OAuth 使用固定的 `com.deskbtm.musaic.extension://oauth/callback`，本次未接入 Google 账号与私有歌单。Google 的原生授权按 Android、iOS 和桌面提供不同回调方式。上游 SDK 也没有完整音频直链，本包只声明曲库和歌词。 |
 
-[Musaic 网络权限模型](../../../musaic/musaic_extension/docs/permission-model.md) · [作者构建配置](../../../musaic/musaic_extension/docs/dart-configuration.md) · [Google 原生应用 OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)
+Musaic 网络权限模型（`../../../musaic/musaic_extension/docs/permission-model.md`） · 作者构建配置（`../../../musaic/musaic_extension/docs/dart-configuration.md`） · [Google 原生应用 OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)

@@ -20,7 +20,7 @@ try {
 }
 ```
 
-Lab 自动创建并复用 `%USERPROFILE%\.musaic\keys\plugin-bodian.key`。只分发 V1 源码包。在 Windows Musaic 的「设置 → 实验室」开启「音乐源拓展」后选择「从.musaic安装」。首次安装记录包内公钥，同 ID 更新须沿用原私钥。[打包与密钥备份](../../../musaic/musaic_extension/docs/extension-development.md#3-打包与分发)
+Lab 自动创建并复用 `%USERPROFILE%\.musaic\keys\plugin-bodian.key`。只分发 V1 源码包。在 Windows Musaic 的「设置 → 实验室」开启「音乐源拓展」后选择「从.musaic安装」。首次安装记录包内公钥，同 ID 更新须沿用原私钥。打包与密钥备份（`../../../musaic/musaic_extension/docs/extension-development.md`）
 
 在实验室的扩展详情中按使用场景授予规则。曲库走规则 0，歌词走规则 1，解析播放地址走规则 2，音频 CDN 走规则 3。扫码生成与轮询走规则 4，扫码确认交换凭据走规则 5。候选音频只接受签名配置中声明的 HTTPS 来源 `https://ga-sycdn.kuwo.cn`。
 
@@ -45,9 +45,9 @@ dart run test/direct_fixture.dart ../../dist/bodian.musaic
 
 1.1.1 修复歌曲搜索只有第一页的问题。真实接口的 `total` 等于本页条数，艺人检索才返回总量。优先采用有效的上游游标，歌曲整页满时继续翻页，短页停止。搜索「周杰伦」前两页各 20 首，第二页新增 20 首。《晴天》在播放器显示 4 分 29 秒，宿主解析出 63 行 YRC、602 个计时单元。艺人、专辑和单曲详情均通过。
 
-试听走 [Musaic 媒体下载](../../../musaic/lib/services/extensions/extension_audio.dart)，单独授权规则 2 和 3 后得到 465,291 字节。Windows Media Foundation 解码出 29.062 秒 PCM，44.1 kHz、双声道，峰值 30,150。验证了临时文件读取和释放，没有让扬声器出声。试听时长与原曲总时长不同。二维码实测到等待扫码和取消，未登录。
+试听走 Musaic 媒体下载（`../../../musaic/lib/services/extensions/extension_audio.dart`），单独授权规则 2 和 3 后得到 465,291 字节。Windows Media Foundation 解码出 29.062 秒 PCM，44.1 kHz、双声道，峰值 30,150。验证了临时文件读取和释放，没有让扬声器出声。试听时长与原曲总时长不同。二维码实测到等待扫码和取消，未登录。
 
-同一安装包在详情页授权后，[播放器会话](../../../musaic/lib/services/extensions/extension_session.dart)会同步已批准的规则，撤销立即生效，包指纹改变后重新授权。[曲库适配器](../../../musaic/lib/services/extensions/extension_music_provider.dart)已保留歌曲时长。Windows 和 macOS 的系统代理开关按插件保存，默认关闭。本次使用 Windows 已安装签名包，由真实宿主发起访客请求。[复测脚本](../../tool/test_windows.ps1)
+同一安装包在详情页授权后，播放器会话（`../../../musaic/lib/services/extensions/extension_session.dart`）会同步已批准的规则，撤销立即生效，包指纹改变后重新授权。曲库适配器（`../../../musaic/lib/services/extensions/extension_music_provider.dart`）已保留歌曲时长。Windows 和 macOS 的系统代理开关按插件保存，默认关闭。本次使用 Windows 已安装签名包，由真实宿主发起访客请求。[复测脚本](../../tool/test_windows.ps1)
 
 同一台 Windows 设备、同一关键词、每页 20 首，两种连接方式各预热一次，交替测量 5 次。直连中位数为 193 毫秒，系统代理为 192 毫秒。样本只反映本机当时的线路和代理分流设置。
 
