@@ -110,6 +110,22 @@ Future<void> main(List<String> args) async {
       return;
     }
 
+    const home = CatalogQuery(limit: 1);
+    final firstHome = await instance.queryTracks(home);
+    final secondHome = await instance.queryTracks(
+      CatalogQuery(limit: 1, cursor: firstHome.nextCursor!),
+    );
+    _check(
+      firstHome.items.single.ref.id == _song &&
+          secondHome.items.single.ref.id == _secondSong,
+      'Home tracks',
+    );
+    _check(
+      (await instance.queryAlbums(home)).items.single.ref.id == _album &&
+          (await instance.queryArtists(home)).items.single.ref.id == _artist &&
+          requests == 1,
+      'Shared home response',
+    );
     for (final link in [
       'https://music.youtube.com/watch?v=$_song&si=discard',
       'https://youtu.be/$_song',
@@ -248,6 +264,34 @@ Object _respond(String endpoint, Map body) {
         {
           'tabRenderer': {
             'endpoint': _browse('MPLYt_yv_$videoId', 'TRACK_LYRICS'),
+          },
+        },
+      ],
+    };
+  }
+  if (body['browseId'] == 'FEmusic_home') {
+    return {
+      'items': [
+        _trackRow(_song, 'Get Lucky'),
+        _trackRow(_song, 'Get Lucky'),
+        {
+          'musicTwoRowItemRenderer': {
+            'title': _text('Lose Yourself to Dance'),
+            'navigationEndpoint': {
+              'watchEndpoint': {'videoId': _secondSong},
+            },
+          },
+        },
+        {
+          'musicTwoRowItemRenderer': {
+            'title': _text('Daft Punk'),
+            'navigationEndpoint': _browse(_artist, 'ARTIST'),
+          },
+        },
+        {
+          'musicTwoRowItemRenderer': {
+            'title': _text('Random Access Memories'),
+            'navigationEndpoint': _browse(_album, 'ALBUM'),
           },
         },
       ],

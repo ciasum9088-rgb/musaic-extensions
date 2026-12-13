@@ -3,7 +3,7 @@ import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 const config = ExtensionConfig(
   id: 'spotify',
   name: 'Spotify',
-  version: '1.2.0',
+  version: '1.3.0',
   author: 'Musaic',
   icon: 'icon.png',
   entrypoint: 'SpotifyExtension',

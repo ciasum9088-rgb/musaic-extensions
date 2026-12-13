@@ -29,7 +29,9 @@ class PublicCatalogExtension
   }
 
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() async {
+    _home.clear();
+  }
 
   ResourceId _ref(MusicResourceKind kind, String id) =>
       ResourceId(_sourceId, kind, id, scope: ResourceScope.catalog);
@@ -61,6 +63,7 @@ class PublicCatalogExtension
           : null,
       extra: {
         'artist': row['artist'],
+        'albumTitle': row['albumTitle'],
         'durationMs': row['durationMs'],
         'artworkUrl': row['artworkUrl'],
       },
@@ -78,6 +81,74 @@ class PublicCatalogExtension
     row['title'] as String,
     extra: {'artist': row['artist'], 'artworkUrl': row['artworkUrl']},
   );
+
+  final _home = <String, List<Map>>{};
+
+  List<Map> _albums(List rows) {
+    final albums = <String, Map>{};
+    for (final row in rows) {
+      if (row is! Map) continue;
+      final id = row['albumId'];
+      final title = row['albumTitle'];
+      if (id is! String || title is! String || title.isEmpty) continue;
+      albums[id] = {
+        'id': id,
+        'title': title,
+        'artist': row['artist'],
+        'artworkUrl': row['artworkUrl'],
+      };
+    }
+    return albums.values.toList();
+  }
+
+  Future<Map> _featured(String path, int offset, int limit) async {
+    if (_home.isEmpty) {
+      final tracks = <String, Map>{};
+      final artists = <String, Map>{};
+      List rows;
+      try {
+        rows = await _api.home();
+      } catch (error) {
+        // Existing installations can still browse using the approved search endpoint.
+        if (!error.toString().contains('Network denied') || _sourceId == 'qq')
+          throw error;
+        final result = await _api.read('/v1/tracks', {
+          'q': '华语流行',
+          'limit': '30',
+          'offset': '0',
+        });
+        rows = result?['items'] as List;
+      }
+      for (final row in rows) {
+        final id = row['id'];
+        if (id is! String || id.isEmpty || row['title'] == '') continue;
+        tracks[id] = row;
+        final singers = row['artists'];
+        if (singers is! List) continue;
+        for (final artist in singers) {
+          final key = artist['id'];
+          if (key is String &&
+              key.isNotEmpty &&
+              key != '0' &&
+              artist['title'] != '') {
+            artists[key] = artist;
+          }
+        }
+      }
+      if (tracks.isNotEmpty) {
+        final songs = tracks.values.toList();
+        _home['/v1/tracks'] = songs;
+        _home['/v1/albums'] = _albums(songs);
+        _home['/v1/artists'] = artists.values.toList();
+      }
+    }
+    final rows = _home[path] ?? <Map>[];
+    final next = offset + limit;
+    return {
+      'items': rows.skip(offset).take(limit).toList(),
+      'nextOffset': next < rows.length ? next : null,
+    };
+  }
 
   Future<Page<T>> _page<T>(
     String path,
@@ -100,15 +171,22 @@ class PublicCatalogExtension
       }
       offset = state[1] as int;
     }
-    final value = await _api.read(path, {
-      'q': text,
-      'limit': '$limit',
-      'offset': '$offset',
-    });
+    final albums = path == '/v1/albums';
+    final featured =
+        text.isEmpty &&
+        (albums || path == '/v1/tracks' || path == '/v1/artists');
+    final value = featured
+        ? await _featured(path, offset, limit)
+        : await _api.read(albums ? '/v1/tracks' : path, {
+            'q': text,
+            'limit': '$limit',
+            'offset': '$offset',
+          });
     final items = <T>[];
     final raw = value?['items'];
     if (raw is List) {
-      for (final row in raw.take(limit)) {
+      final rows = albums && !featured ? _albums(raw) : raw;
+      for (final row in rows.take(limit)) {
         if (row is Map && row['id'] is String && row['title'] is String) {
           items.add(convert(row));
         }
@@ -152,9 +230,13 @@ class PublicCatalogExtension
     }
     final parent = query.parent;
     if (parent == null) {
-      return (await searchPage(
-        SearchPageRequest(query.text, limit: query.limit, cursor: query.cursor),
-      )).tracks;
+      return _page<Track>(
+        '/v1/tracks',
+        query.text.trim(),
+        query.limit,
+        query.cursor,
+        _track,
+      );
     }
     String path;
     if (parent.kind == MusicResourceKind.artist) {
@@ -190,7 +272,7 @@ class PublicCatalogExtension
       );
     }
     final text = query.text.trim();
-    if (query.parent != null || text.isEmpty) return const Page<Artist>([]);
+    if (query.parent != null) return const Page<Artist>([]);
     return _page<Artist>(
       '/v1/artists',
       text,
@@ -210,8 +292,16 @@ class PublicCatalogExtension
       return Page<Album>(row == null || row['id'] != key ? [] : [_album(row)]);
     }
     final parent = query.parent;
-    if (parent == null || parent.kind != MusicResourceKind.artist)
-      return const Page<Album>([]);
+    if (parent == null) {
+      return _page<Album>(
+        '/v1/albums',
+        query.text.trim(),
+        query.limit,
+        query.cursor,
+        _album,
+      );
+    }
+    if (parent.kind != MusicResourceKind.artist) return const Page<Album>([]);
     final key = _checkedId(parent, MusicResourceKind.artist, _artistIdPattern);
     return _page<Album>(
       '/v1/artists/$key/albums',

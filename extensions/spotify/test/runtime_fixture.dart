@@ -42,6 +42,9 @@ const _track = {
 const _playlist = {
   'id': _playlistId,
   'name': 'Private Playlist',
+  'images': [
+    {'url': _artworkUrl},
+  ],
   'items': {'total': 2},
 };
 
@@ -110,6 +113,31 @@ Future<void> main(List<String> args) async {
   try {
     await runtime.initialize();
     final instance = await runtime.load(artifact, host);
+    const home = CatalogQuery();
+    const publicAlbum = ResourceId(
+      'spotify',
+      MusicResourceKind.album,
+      _albumId,
+      scope: ResourceScope.catalog,
+    );
+    _expect(
+      (await instance.queryTracks(
+        const CatalogQuery(parent: publicAlbum),
+      )).items.isEmpty,
+      'Guest cannot load album tracks',
+    );
+    await _reject(
+      () => instance.queryFavorites(MusicResourceKind.playlist, home),
+    );
+    _expect(
+      (await instance.queryTracks(home)).items.isEmpty &&
+          (await instance.queryAlbums(home)).items.isEmpty &&
+          (await instance.queryArtists(home)).items.isEmpty &&
+          (await instance.queryPlaylists(home)).items.isEmpty &&
+          guestCalls == 0 &&
+          service.protectedCalls == 0,
+      'Guest should not request private data',
+    );
     await _reject(() => instance.searchMusicPage(SearchPageRequest(_keyword)));
     final publicLink = SearchPageRequest(
       'https://open.spotify.com/intl-de/track/$_trackId?si=discard',
@@ -128,7 +156,9 @@ Future<void> main(List<String> args) async {
       publicLink,
     )).tracks.items.single;
     _expect(
-      guest.title == 'Public track' && guest.ref.scope == ResourceScope.catalog,
+      guest.title == 'Public track' &&
+          guest.extra['artworkUrl'] == _artworkUrl &&
+          guest.ref.scope == ResourceScope.catalog,
       'Guest track',
     );
     final links = await instance.queryArtwork(CatalogQuery(parent: guest.ref));
@@ -262,9 +292,24 @@ Future<void> main(List<String> args) async {
 
     final support = await instance.favoriteSupport();
     _expect(
-      support.length == 2 && support.every((kind) => kind.canWrite),
+      support.length == 3 &&
+          support.every(
+            (kind) =>
+                kind.showOnCanvas &&
+                kind.canWrite == (kind.kind != MusicResourceKind.playlist),
+          ),
       'Favorite kinds',
     );
+    final lists = await instance.queryFavorites(
+      MusicResourceKind.playlist,
+      home,
+    );
+    _expect(
+      lists.items.single.ref.id == _playlistId &&
+          (lists.items.single as Playlist).extra['artworkUrl'] == _artworkUrl,
+      'Saved playlists',
+    );
+    await _reject(() => instance.setFavorite(playlist.ref, false));
     final saved = await instance.queryFavorites(
       MusicResourceKind.track,
       const CatalogQuery(),

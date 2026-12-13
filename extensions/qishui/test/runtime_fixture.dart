@@ -21,6 +21,11 @@ Map<String, Object?> _track(String id) => {
     'artist_links': [_artist],
   },
   'display_info': {
+    'cover_url': {
+      'urls': ['https://p3-luna.douyinpic.com/img/'],
+      'uri': 'sample',
+      'template_prefix': 'tplv-test',
+    },
     'lyric_info': {
       'lyric_entity': id == _first
           ? {'content': '[00:01.250]副歌'}
@@ -86,9 +91,20 @@ class _Qishui {
       'Unexpected account metadata',
     );
     switch (uri.path) {
+      case '$prefix/feed/song-tab/':
+        return _result({
+          'items': [
+            for (final id in [_first, _first, _second])
+              {
+                'entity': {
+                  'media': {'track_entity': _track(id)},
+                },
+              },
+          ],
+        });
       case '$prefix/search/':
         final kind = params['search_type'];
-        _expect(params['q'] == '周 杰伦', 'Search encoding');
+        _expect(['周 杰伦', '华语流行'].contains(params['q']), 'Search encoding');
         if (kind == 'artist')
           return _result({
             'result_groups': [
@@ -163,7 +179,7 @@ Future<void> _verifyDirect(File package, {required bool live}) async {
   );
   final upstream = _Qishui();
   final runtime = FlutterEvalRuntime(timeout: const Duration(seconds: 30));
-  final host = ExtensionHost(
+  ExtensionHost createHost(_Qishui upstream) => ExtensionHost(
     artifact,
     logger: (_, _) {},
     requestTransport: live
@@ -179,6 +195,7 @@ Future<void> _verifyDirect(File package, {required bool live}) async {
             return NetworkReply(response.statusCode, jsonEncode(data));
           },
   );
+  final host = createHost(upstream);
   try {
     await runtime.initialize();
     final instance = await runtime.load(artifact, host);
@@ -200,7 +217,33 @@ Future<void> _verifyDirect(File package, {required bool live}) async {
     }
     host.network.grant(0);
     host.network.grant(1);
+    host.network.grant(2);
+    const home = CatalogQuery(limit: 1);
+    final featured = await instance.queryTracks(home);
+    _expect(featured.nextCursor != null, 'Expected home songs');
+    if (!live)
+      _expect(
+        featured.items.single.extra['artworkUrl'] ==
+            'https://p3-luna.douyinpic.com/img/sample~tplv-test-image.webp',
+        'Request WebP cover',
+      );
+    final next = await instance.queryTracks(
+      CatalogQuery(limit: 1, cursor: featured.nextCursor!),
+    );
+    _expect(
+      next.items.single.ref.id != featured.items.single.ref.id,
+      'Home paging',
+    );
+    _expect(
+      (await instance.queryArtists(home)).items.isNotEmpty,
+      'Home artists',
+    );
     final first = await search();
+    _expect(
+      (await instance.queryTracks(home)).items.single.ref.id ==
+          featured.items.single.ref.id,
+      'Restore recommendations',
+    );
     final song = first.items.single;
     final second = await search(cursor: first.nextCursor!);
     _expect(second.items.single.ref.id != song.ref.id, 'Search page repeated');
@@ -263,6 +306,21 @@ Future<void> _verifyDirect(File package, {required bool live}) async {
       CatalogQuery(parent: artist.ref, limit: 2),
     );
     _expect(tracks.items.isNotEmpty, 'Artist tracks');
+    if (!live) {
+      final oldGrants = createHost(_Qishui())
+        ..network.grant(0)
+        ..network.grant(1);
+      try {
+        final updated = await runtime.load(artifact, oldGrants);
+        _expect(
+          (await updated.queryTracks(home)).items.isNotEmpty &&
+              (await updated.queryArtists(home)).items.isNotEmpty,
+          'Old grants without feed access',
+        );
+      } finally {
+        oldGrants.close();
+      }
+    }
     print(
       'Qishui direct: ${details.title}, ${tracks.items.length} artist tracks',
     );

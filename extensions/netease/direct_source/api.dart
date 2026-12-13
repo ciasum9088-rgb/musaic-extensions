@@ -27,6 +27,15 @@ class CatalogApi {
     return data;
   }
 
+  String? _art(Object? value) {
+    final url = cover(value);
+    if (url == null) return null;
+    final uri = Uri.parse(url);
+    return !uri.hasQuery && uri.host.endsWith('.music.126.net')
+        ? '$url?param=480y480'
+        : url;
+  }
+
   Map _track(Map row) {
     final album = recordOf(row['al'] ?? row['album']);
     return {
@@ -34,7 +43,12 @@ class CatalogApi {
       'title': field(row, ['name']),
       'artist': credits(row['ar'] ?? row['artists']),
       'durationMs': number(row['dt'] ?? row['duration']),
-      'artworkUrl': cover(album['picUrl']),
+      'artworkUrl': _art(album['picUrl']),
+      'albumTitle': field(album, ['name']),
+      'artists': [
+        for (final singer in rowsOf(row['ar'] ?? row['artists']))
+          _entry(recordOf(singer)),
+      ],
       'albumId': number(album['id']) > 0 ? '${album['id']}' : null,
     };
   }
@@ -42,9 +56,17 @@ class CatalogApi {
   Map _entry(Map row) => {
     'id': field(row, ['id']),
     'title': field(row, ['name']),
-    'artworkUrl': cover(row['picUrl'] ?? row['img1v1Url']),
+    'artworkUrl': _art(row['picUrl'] ?? row['img1v1Url']),
     'artist': credits(row['artists']),
   };
+
+  Future<List<Map>> home() async {
+    final data = await _post('personalized/newsong', {'limit': '40'});
+    return [
+      for (final item in rowsOf(data['result']))
+        _track(recordOf(recordOf(item)['song'])),
+    ];
+  }
 
   Future<Map?> read(
     String path, [

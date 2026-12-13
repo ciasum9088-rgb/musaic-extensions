@@ -34,6 +34,7 @@ class CatalogApi {
     Map? payload,
     Map<String, String> params = const {},
     bool artistTracks = false,
+    bool daily = false,
   }) async {
     final time = '${DateTime.now().millisecondsSinceEpoch ~/ 1000}';
     final fields = <String, String>{
@@ -52,7 +53,12 @@ class CatalogApi {
       payload['clienttime'] = int.parse(time);
       payload['key'] = bodianMd5('3116${_salt}11440$time');
     }
-    final body = payload == null ? null : jsonEncode(payload);
+    // Daily recommendations require an empty POST body, including in the signature.
+    final body = daily
+        ? ''
+        : payload == null
+        ? null
+        : jsonEncode(payload);
     final keys = fields.keys.toList();
     keys.sort();
     final pairs = StringBuffer();
@@ -70,7 +76,9 @@ class CatalogApi {
       'kg-thash': '5d816a0',
       'kg-rec': '1',
       'kg-rf': 'B9EDA08A64250DEFFBCADDEE00F8F25F',
-      'x-router': payload == null
+      'x-router': daily
+          ? 'everydayrec.service.kugou.com'
+          : payload == null
           ? 'complexsearch.kugou.com'
           : 'openapi.kugou.com',
       if (tid.isNotEmpty) 'kg-tid': tid,
@@ -117,7 +125,8 @@ class CatalogApi {
     final audioId = field(row, ['MixSongID', 'album_audio_id']);
     final entity = audioId.isEmpty ? field(base, ['album_audio_id']) : audioId;
     final duration = number(
-      row['Duration'] ??
+      row['time_length'] ??
+          row['Duration'] ??
           row['timelength'] ??
           audio['duration'] ??
           audio['timelength'],
@@ -149,12 +158,24 @@ class CatalogApi {
             ]).replaceAll('{size}', '480'),
           ),
       'albumId': albumId > 0 ? albumKey : null,
+      'albumTitle': field(row, ['AlbumName', 'album_name']),
+      'artists': [
+        for (final singer in rowsOf(row['singerinfo'] ?? row['Singers']))
+          _artist(recordOf(singer)),
+      ],
     };
   }
 
   Map _artist(Map row) => {
-    'id': field(row, ['AuthorId', 'AuthorID', 'author_id']),
-    'title': field(row, ['AuthorName', 'author_name', 'name']),
+    'id': field(row, [
+      'AuthorId',
+      'AuthorID',
+      'author_id',
+      'id',
+      'SingerId',
+      'SingerID',
+    ]),
+    'title': field(row, ['AuthorName', 'author_name', 'name', 'SingerName']),
     'artworkUrl': _cover(row),
   };
   Map _album(Map row) => {
@@ -206,6 +227,19 @@ class CatalogApi {
       return null;
     row['id'] = id;
     return row;
+  }
+
+  Future<List<Map>> home() async {
+    final data = await _gateway(
+      '/everyday_song_recommend',
+      '',
+      daily: true,
+      params: {'platform': 'ios'},
+    );
+    return [
+      for (final row in rowsOf(recordOf(data['data'])['song_list']))
+        _track(recordOf(row)),
+    ];
   }
 
   Future<Map?> read(

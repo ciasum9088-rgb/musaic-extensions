@@ -1,6 +1,8 @@
 # 酷狗音乐扩展
 
-**1.1.0 默认在设备上直连酷狗音乐。** 安装 `kugou.musaic` 后可使用访客搜索、翻页、单曲与艺人详情、艺人曲目和专辑、专辑详情与曲目以及定时歌词。无需自建服务器，插件不请求第三方解析服务。此版本没有声明账号登录或音频播放能力。
+**1.2.0 默认在设备上直连酷狗音乐。** 安装 `kugou.musaic` 后可使用访客搜索、翻页、单曲与艺人详情、艺人曲目和专辑、专辑详情与曲目以及定时歌词。无需自建服务器，插件不请求第三方解析服务。此版本没有声明账号登录或音频播放能力。
+
+打开音乐库时，歌曲、专辑、艺人共享一批每日推荐（规则 4），按 ID 去重分页。清空搜索后恢复首页。专辑搜索从每页命中歌曲中提取专辑。未开启推荐权限时，首页使用已有搜索权限查询「华语流行」。
 
 ## 构建与安装
 
@@ -20,7 +22,7 @@ try {
 }
 ```
 
-在 Musaic「设置 → 实验室」中开启「音乐源拓展」，按提示确认，点「从.musaic安装」。旧版用户使用原签名密钥构建并覆盖安装，更新后在详情页重新授权。只分发签名包，私钥请单独备份。参见打包与签名说明（`../../../musaic/musaic_extension/docs/extension-development.md`）。
+在 Musaic「设置 → 实验室」中开启「音乐源拓展」，按提示确认，点「从.musaic安装」。使用原密钥签名并在新版 Musaic 内覆盖安装，已批准的相同网络范围会保留。只分发签名包，私钥请单独备份。参见打包与签名说明（`../../../musaic/musaic_extension/docs/extension-development.md`）。
 
 ## 直连权限
 
@@ -30,6 +32,7 @@ try {
 | 1 | `gateway.kugou.com` | 精确查歌、艺人搜索与详情、艺人专辑、专辑详情和曲目 |
 | 2 | `openapi.kugou.com` | 艺人热门曲目 |
 | 3 | `lyrics.kugou.com` | 匹配和下载定时歌词 |
+| 4 | `gateway.kugou.com` | 每日推荐（可选） |
 
 插件本地生成访客请求参数，按文件哈希、专辑 ID 和录音 ID 校验详情。只有哈希的标识可查询歌词，缺少录音 ID 时无法精确查歌。KRC 逐字歌词在插件内解压，词的相对时间转换为 YRC 绝对时间，缺少逐字数据时使用 LRC。详见[平台适配](direct_source/api.dart)和[签名规则](direct_source/config.dart)。构建器将适配器与共享曲库代码合入 V1 源码包，手机无需安装 Dart SDK。
 
@@ -57,7 +60,7 @@ try {
 
 实测搜索「周杰伦」前两页各 20 首，第二页新增 20 首。《发如雪》时长 299 秒，KRC 转为 YRC 后，宿主解析出 69 行、569 个计时单元。单曲、艺人、专辑详情及关联曲目均通过。此包未声明播放。
 
-同一安装包在详情页授权后，播放器会话（`../../../musaic/lib/services/extensions/extension_session.dart`）会同步已批准的规则，撤销立即生效，包指纹改变后重新授权。曲库适配器（`../../../musaic/lib/services/extensions/extension_music_provider.dart`）已保留歌曲时长。Windows 和 macOS 的系统代理开关按插件保存，默认关闭。本次使用 Windows 已安装签名包，由真实宿主发起访客请求。[复测脚本](../../tool/test_windows.ps1)
+同一安装包在详情页授权后，播放器会话（`../../../musaic/lib/services/extensions/extension_session.dart`）会同步已批准的规则，撤销立即生效。新版宿主在应用内覆盖更新时保留原有相同范围的授权。曲库适配器（`../../../musaic/lib/services/extensions/extension_music_provider.dart`）已保留歌曲时长。Windows 和 macOS 的系统代理开关按插件保存，默认关闭。本次使用 Windows 已安装签名包，由真实宿主发起访客请求。[复测脚本](../../tool/test_windows.ps1)
 
 ### 其他接入记录
 

@@ -108,7 +108,7 @@ class SpotifyExtension
     if (item != null) return _one<Playlist>(item, _playlist);
     if (query.parent != null) return Future.value(const Page<Playlist>([]));
     if (query.text.trim().isEmpty) {
-      return _page<Playlist>('/v1/me/playlists', query, _playlist);
+      return _savedPlaylists(query);
     }
     return _search<Playlist>('playlist', query, _playlist);
   }
@@ -156,8 +156,13 @@ class SpotifyExtension
 
   @override
   Future<List<FavoriteSupport>> favoriteSupport() async => const [
-    FavoriteSupport(MusicResourceKind.track),
-    FavoriteSupport(MusicResourceKind.album),
+    FavoriteSupport(MusicResourceKind.track, showOnCanvas: true),
+    FavoriteSupport(MusicResourceKind.album, showOnCanvas: true),
+    FavoriteSupport(
+      MusicResourceKind.playlist,
+      canWrite: false,
+      showOnCanvas: true,
+    ),
   ];
 
   @override
@@ -165,6 +170,12 @@ class SpotifyExtension
     MusicResourceKind kind,
     CatalogQuery query,
   ) async {
+    if (!await _context.isSignedIn()) throw StateError('Sign in first');
+    if (kind == MusicResourceKind.playlist &&
+        query.item == null &&
+        query.parent == null) {
+      return _savedPlaylists(query);
+    }
     if (kind != MusicResourceKind.track && kind != MusicResourceKind.album) {
       throw const FormatException('Unsupported Spotify favorite type');
     }
@@ -209,6 +220,9 @@ class SpotifyExtension
     }
     return {'uris': 'spotify:${ref.kind.name}:${_id(ref)}'};
   }
+
+  Future<Page<Playlist>> _savedPlaylists(CatalogQuery query) =>
+      _page<Playlist>('/v1/me/playlists', query, _playlist);
 
   Future<Page<Track>> _savedTracks(CatalogQuery query) =>
       _page<Track>('/v1/me/tracks', query, (row) => _track(_map(row['track'])));
@@ -292,6 +306,8 @@ class SpotifyExtension
     String? searchType,
   }) async {
     final term = query.text.trim();
+    // Guest oEmbed links expose metadata but have no library or child pages.
+    if (searchType == null && !await _context.isSignedIn()) return Page<T>([]);
     final key = jsonEncode([path, searchType, term]);
     final offset = _offset(query.cursor, key);
     var limit = 50;
@@ -489,6 +505,7 @@ Track? _track(Map row, {ResourceId? album}) {
     album: _ref(parent, MusicResourceKind.album) ?? album,
     extra: {
       'sourceUrl': _sourceUrl(ref),
+      'artworkUrl': _image(parent['images']),
       'artist': _credits(row['artists']),
       'durationMs': row['duration_ms'],
       'albumTitle': _text(parent['name']),
@@ -501,7 +518,11 @@ Artist? _artist(Map row) {
   final ref = _ref(row, MusicResourceKind.artist);
   final name = _text(row['name']);
   if (ref == null || name == null) return null;
-  return Artist(ref, name, extra: {'sourceUrl': _sourceUrl(ref)});
+  return Artist(
+    ref,
+    name,
+    extra: {'sourceUrl': _sourceUrl(ref), 'artworkUrl': _image(row['images'])},
+  );
 }
 
 Album? _album(Map row) {
@@ -514,6 +535,7 @@ Album? _album(Map row) {
     extra: {
       'sourceUrl': _sourceUrl(ref),
       'artist': _credits(row['artists']),
+      'artworkUrl': _image(row['images']),
       'releaseDate': _text(row['release_date']),
       'trackCount': row['total_tracks'],
     },
@@ -538,6 +560,7 @@ Playlist? _playlist(Map row) {
     name,
     extra: {
       'sourceUrl': _sourceUrl(ref),
+      'artworkUrl': _image(row['images']),
       'trackCount': _map(row['items'] ?? row['tracks'])['total'],
     },
   );

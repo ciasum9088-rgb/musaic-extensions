@@ -1,6 +1,8 @@
 # Spotify 扩展
 
-1.2.0 支持免登录查询公开链接。在详情页仅授权规则 6，选择曲目、艺人、专辑或歌单，粘贴相应的 `https://open.spotify.com/...` 链接或 `spotify:track:…` 等 URI。插件只提取类型和 22 位 ID，用规范链接请求 [Spotify oEmbed](https://developer.spotify.com/documentation/embeds/reference/oembed)，不转发跟踪参数。访客可读标题、原始链接和可用的封面地址。关键词检索、私人曲库和收藏仍需登录。
+1.3.0 访客打开曲库时不会请求个人数据。登录后，「我的」和画布展示收藏歌曲、收藏专辑和只读歌单。曲库条目携带可用封面，由宿主统一加载和缓存。
+
+支持免登录查询公开链接。在详情页仅授权规则 6，选择曲目、艺人、专辑或歌单，粘贴相应的 `https://open.spotify.com/...` 链接或 `spotify:track:…` 等 URI。插件只提取类型和 22 位 ID，用规范链接请求 [Spotify oEmbed](https://developer.spotify.com/documentation/embeds/reference/oembed)，不转发跟踪参数。访客可读标题、原始链接和可用的封面地址。关键词检索、私人曲库和收藏仍需登录。
 
 使用 Spotify 官方 Web API，支持宿主管理的访问令牌或 OAuth PKCE 登录。登录后可分页搜索曲目、艺人、专辑和歌单，按 ID 查询详情，从艺人访问专辑，从专辑或歌单查看曲目，并读取封面地址。曲目和专辑支持查询、添加和移除收藏。无搜索词时，曲目和专辑面板显示已收藏内容，歌单面板显示账号可访问的歌单。
 
@@ -56,7 +58,7 @@ Windows 已安装的 1.2.0 签名包，直连 `open.spotify.com` 在 5 秒后超
 
 | 接入点 | 实际表现与影响 |
 | --- | --- |
-| 会话授权 | 已修复无歌词能力的扩展重新打开详情页时丢失授权的问题。ExtensionSession（`../../../musaic/lib/services/extensions/extension_session.dart`） 现在向同一安装包的详情和音乐会话同步已批准规则，换包后重新授权。 |
+| 会话授权 | 已修复无歌词能力的扩展重新打开详情页时丢失授权的问题。ExtensionSession（`../../../musaic/lib/services/extensions/extension_session.dart`） 现在向同一安装包的详情和音乐会话同步已批准规则，在新版 Musaic 内覆盖安装同一签名公钥、同一 ID 的包时保留已批准的相同网络范围。 |
 | OAuth 调试 | Lab 的 `call` 可授权网络规则，但默认宿主没有账号及浏览器回调配置。`inspect` 可确认签名及权限，完整登录测试需要自己在运行时测试里注入 `ExtensionAccount`，或者在受支持平台安装开发宿主。为 `call` 增加可选 PKCE 会话入口能缩短排查流程。 |
 | 签名账号配置 | Client ID 属于签名配置，默认 CLI 直接读取 `config.dart` 的常量。每个 Spotify 应用使用自己的 ID，构建时需要把入口源码、配置和图标复制到临时目录并替换占位值，再调用 Lab。固定回调可在 Spotify 注册，当前没有为固定回调和 Client ID 提供构建参数的官方入口。 |
 | SDK 复用 | `musaic_spotify` 把 HTTP、`dart:io` 回调、令牌刷新和响应映射放在同一个入口文件。普通作者编译限制导入，已安装扩展则从宿主接口接收请求和凭据管理。本插件在宿主接口上实现 Web API 映射。可独立导入的纯数据映射层能减少这部分重复。 |

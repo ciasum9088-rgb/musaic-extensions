@@ -35,6 +35,8 @@ class QishuiExtension
   late ExtensionContext _context;
   late String _device;
   String? _token;
+  final _tracks = <String, Track>{};
+  final _artists = <String, Artist>{};
 
   @override
   Future<void> initialize(ExtensionContext context) async {
@@ -45,6 +47,8 @@ class QishuiExtension
   @override
   Future<void> dispose() async {
     _token = null;
+    _tracks.clear();
+    _artists.clear();
   }
 
   String _digits(int length, int radix) {
@@ -180,6 +184,82 @@ class QishuiExtension
     return entity == null ? null : _track(entity);
   }
 
+  Future<List<Map>> _recommendations() async {
+    Map data;
+    try {
+      data = await _api('/feed/song-tab/', {
+        'played_media': [],
+        'is_first_request': true,
+        'with_client_cache': false,
+        'is_did_first_request': false,
+        'count': 20,
+        'feed_preference': {
+          'scene_mode_id': null,
+          'scene_mode_select_time': null,
+          'preference_mode': null,
+          'total_request_count': 1,
+          'preference_mode_request_count': 1,
+          'current_mode_request_count': 1,
+        },
+      });
+    } catch (error) {
+      if (!error.toString().contains('Network denied')) throw error;
+      return (await _search<Map>(
+        'track',
+        '华语流行',
+        20,
+        null,
+        (row) => row,
+      )).items;
+    }
+    final rows = <Map>[];
+    for (final item in _list(data['items'])) {
+      final entity = _map(_map(item)['entity']);
+      final row = _map(entity['media'])['track_entity'];
+      if (row is Map) rows.add(row);
+    }
+    return rows;
+  }
+
+  Future<Page<T>> _home<T>(
+    CatalogQuery query,
+    String kind,
+    Map<String, T> items,
+  ) async {
+    final key = jsonEncode(['home', kind, query.limit]);
+    var offset = 0;
+    if (query.cursor != null) {
+      final state = jsonDecode(query.cursor!);
+      if (state is! List ||
+          state.length != 2 ||
+          state[0] != key ||
+          state[1] is! int ||
+          (state[1] as int) <= 0 ||
+          (state[1] as int) > 10000)
+        throw const FormatException('Invalid Qishui home cursor');
+      offset = state[1] as int;
+    }
+    if (_tracks.isEmpty) {
+      for (final row in await _recommendations()) {
+        final base = _map(row['base_info']);
+        if (base['id'] == null || base['name'] is! String) continue;
+        final track = _track(row);
+        _tracks[track.ref.id] = track;
+        for (final link in _list(_map(row['related_info'])['artist_links'])) {
+          if (link is! Map || link['id'] == null || link['name'] is! String)
+            continue;
+          final artist = _artist(link);
+          _artists[artist.ref.id] = artist;
+        }
+      }
+    }
+    final next = offset + query.limit;
+    return Page<T>(
+      items.values.skip(offset).take(query.limit).toList(),
+      nextCursor: next < items.length ? jsonEncode([key, next]) : null,
+    );
+  }
+
   // A platform cursor addresses a batch. Resume inside it when Musaic requests a shorter page.
   Future<Page<T>> _search<T>(
     String kind,
@@ -273,6 +353,8 @@ class QishuiExtension
       return Page<Track>(track == null ? [] : [track]);
     }
     final parent = query.parent;
+    if (parent == null && query.text.trim().isEmpty)
+      return _home<Track>(query, 'tracks', _tracks);
     if (parent == null)
       return _search<Track>(
         'track',
@@ -327,6 +409,8 @@ class QishuiExtension
       return Page<Artist>(artist.ref.id == id ? [artist] : []);
     }
     if (query.parent != null) return const Page<Artist>([]);
+    if (query.text.trim().isEmpty)
+      return _home<Artist>(query, 'artists', _artists);
     return _search<Artist>(
       'artist',
       query.text.trim(),
@@ -429,7 +513,7 @@ String? _image(Object? raw) {
     final uri = image['uri'];
     if (!base.endsWith('/') || uri == null) return base;
     final template = image['template_prefix'];
-    return template == null ? '$base$uri' : '$base$uri~$template-image.image';
+    return template == null ? '$base$uri' : '$base$uri~$template-image.webp';
   }
   return null;
 }

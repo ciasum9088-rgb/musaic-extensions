@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:musaic/features/lyrics/lyrics_formats.dart';
+import 'package:musaic/services/extensions/extension_artwork.dart';
 import 'package:musaic/services/extensions/extension_library.dart';
 import 'package:musaic/services/extensions/extension_audio.dart';
 import 'package:musaic/services/extensions/extension_music_provider.dart';
@@ -70,7 +72,7 @@ void main() {
       final albums = MusicCapability.albums;
       try {
         for (var i = 0; i < entry.networkPermissionCount; i++) {
-          if (id == 'bodian' && i > 3 || id == 'spotify' && i != 6) continue;
+          if (id == 'bodian' && i > 2 || id == 'spotify' && i != 6) continue;
           await details.setNetworkGrant(i, true);
         }
         expect(lib.usesSystemProxy(entry), isFalse);
@@ -186,7 +188,27 @@ void main() {
           );
           return;
         }
+        final home = await provider.browse(MusicKind.song);
+        expect(home.items, isNotEmpty);
+        expect((await provider.browse(MusicKind.artist)).items, isNotEmpty);
+        if (entry.capabilities.contains(albums)) {
+          expect((await provider.browse(MusicKind.album)).items, isNotEmpty);
+          final matches = await provider.browse(MusicKind.album, text: query);
+          expect(matches.items, isNotEmpty);
+        }
+        for (final item in home.items.take(4)) {
+          final cover = Uri.parse(item.artworkUrl!);
+          final bytes = await ExtensionArtwork.load(cover);
+          final codec = await ui.instantiateImageCodec(bytes!);
+          try {
+            (await codec.getNextFrame()).image.dispose();
+          } finally {
+            codec.dispose();
+          }
+        }
         final results = await provider.browse(MusicKind.song, text: query);
+        final restored = await provider.browse(MusicKind.song);
+        expect(restored.items.first.reference, home.items.first.reference);
         final listed = results.items.first.tracks!.single;
         print(
           '$id player catalog ${results.items.length} ${listed.title} ${listed.duration} playable=${listed.playable}',

@@ -10,11 +10,27 @@
 
 在 Musaic 的「设置 → 实验室」打开「音乐源拓展」，按提示确认后用「从.musaic安装」选择文件。点击已安装项，在详情页按需授权并查询。首次安装固定该 ID 的公钥，后续更新复用 `%USERPROFILE%\.musaic\keys\plugin-<id>.key`。只分发 `.musaic`，请单独备份私钥。宿主打包文档（`../musaic/musaic_extension/docs/extension-development.md`） · 安装说明（`../musaic/musaic_extension/docs/usage.md`）
 
-七个包均内置签名 PNG，实验室和音乐源列表可离线显示。波点、酷狗、网易云、汽水、QQ 音乐及 Spotify 使用 [Folia-rust 的平台图标](https://github.com/Techuouo520/Folia-rust/tree/8ad439f92a635ad1873e3f676951f774e2a85279/assets/platforms)，YouTube Music 使用[官方站点图标](https://music.youtube.com/img/favicon_144.png)。更新已安装的包会改变签名指纹，需重新确认网络授权。
+七个包均内置签名 PNG，实验室和音乐源列表可离线显示。波点、酷狗、网易云、汽水、QQ 音乐及 Spotify 使用 [Folia-rust 的平台图标](https://github.com/Techuouo520/Folia-rust/tree/8ad439f92a635ad1873e3f676951f774e2a85279/assets/platforms)，YouTube Music 使用[官方站点图标](https://music.youtube.com/img/favicon_144.png)。
 
 ## 默认包与开发体验报告
 
-**QQ 音乐、网易云音乐和酷狗音乐从 1.1.0 起默认直连。** 安装 `dist/` 中的签名文件即可使用访客曲库和歌词，无需部署服务或配置 `--loopback`。从旧版升级时，使用原密钥签名并在详情页重新授权平台域名。三个默认包均未声明播放和账号能力。
+**QQ 音乐、网易云音乐和酷狗音乐从 1.1.0 起默认直连。** 安装 `dist/` 中的签名文件即可使用访客曲库和歌词，无需部署服务或配置 `--loopback`。请沿用原密钥签名，通过新版 Musaic 内的安装入口覆盖更新。三个默认包均未声明播放和账号能力。
+
+## 直连曲库与更新
+
+QQ、网易云、酷狗和汽水 1.2.0 打开音乐库时分别展示新歌速递、推荐新歌、日推和访客推荐。歌曲、艺人及支持的专辑标签共享本次会话的首批数据，按 ID 去重并分页。清空关键词后回到这一批内容。QQ、网易云和酷狗的专辑搜索从每页命中歌曲提取专辑。
+
+新版 Musaic 在应用内覆盖安装同一签名公钥、同一 ID 的插件时保留原有设置和已批准的相同网络范围。新接口默认关闭。网易云规则 1、酷狗规则 4、汽水规则 2 分别用于获取推荐。只保留原搜索权限时，这三个插件用「华语流行」的搜索结果填充首页。汽水还需要原有的访客令牌权限。QQ 新歌沿用规则 0。
+
+Spotify 1.3.0 访客可粘贴公开链接，登录后可在「我的」和画布查看收藏歌曲、专辑和只读歌单。YouTube Music 1.2.0 从访客首页读取曲库，内容受当前地区服务可用性限制。
+
+### 2026-12-13 macOS 宿主测试
+
+使用临时安装目录，六个旧签名包分别覆盖更新并重开。选中来源、代理、原授权、插件和账号范围的数据均保留，新增规则保持关闭。Spotify 使用模拟令牌和账号。
+
+QQ、网易云、酷狗和汽水通过播放器 Provider 访问真实访客服务，首页各返回 20 首歌，前四张封面全部下载和解码成功。网易云、酷狗和汽水仅保留旧授权时也通过了同一组检查。Spotify 的四类公开链接和 YouTube Music 的单曲链接可读取元数据与封面。当前线路下 YouTube Music 提示地区不可用，首页、关键词搜歌、专辑和歌词仍为空。
+
+## Windows 历史验证
 
 以下为 Windows 本机验证范围。每个插件的 README 包含构建命令、实测结果和宿主接入问题。
 
@@ -43,7 +59,7 @@ Windows 和 macOS 在「实验室 → 插件详情 → 网络访问」中可单�
 
 ## 验证三家直连包
 
-完成构建后在仓库根目录运行以下命令。`direct_fixture.dart` 默认使用模拟响应，加上 `--live` 后会向三个音乐平台发送访客查询「周杰伦」。两种模式均验签、编译并运行实际签名包，检查授权前拒绝、翻页、精确查歌、歌词、艺人、专辑和撤权。`lyric_inflate_fixture.dart` 在本地检查歌词解压、校验和与输出上限。需要单独验证一个平台时，可在 `direct_fixture.dart` 命令末尾加 `qq`、`netease` 或 `kugou`。
+完成构建后在仓库根目录运行以下命令。`direct_fixture.dart` 默认使用模拟响应，加上 `--live` 后会向三个音乐平台发送访客查询「周杰伦」。两种模式均验签、编译并运行实际签名包，检查授权前拒绝、首页翻页、共享推荐、清空搜索、精确查歌、歌词、艺人、专辑和撤权。`lyric_inflate_fixture.dart` 在本地检查歌词解压、校验和与输出上限。需要单独验证一个平台时，可在 `direct_fixture.dart` 命令末尾加 `qq`、`netease` 或 `kugou`。
 
 ```powershell
 Push-Location extensions/_public_catalog
@@ -57,7 +73,7 @@ try {
 }
 ```
 
-Musaic 现在按安装包指纹同步详情、播放器和歌词会话的网络授权。撤销立即生效，换包需重新授权。
+Musaic 现在按安装包指纹同步详情、播放器和歌词会话的网络授权。撤销立即生效。应用外替换文件不会自动继承权限。
 
 ## 可选中转和 Spotify 应用
 

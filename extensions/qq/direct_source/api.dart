@@ -52,7 +52,7 @@ class CatalogApi {
 
   String? _art(String album) => album.isEmpty
       ? null
-      : 'https://y.gtimg.cn/music/photo_new/T002M000$album.jpg';
+      : 'https://y.gtimg.cn/music/photo_new/T002R500x500M000$album.jpg';
 
   Map _track(Map row) {
     for (final key in ['songInfo', 'track', 'data', 'musicData']) {
@@ -76,8 +76,9 @@ class CatalogApi {
       'title': field(row, ['title', 'name', 'songname']),
       'artist': credits(row['singer'] ?? row['singers'] ?? row['artists']),
       'durationMs': number(row['interval'] ?? row['duration']) * 1000,
-      'artworkUrl': cover(album['coverUrl']) ?? _art(albumId),
+      'artworkUrl': _art(albumId) ?? cover(album['coverUrl']),
       'albumId': albumId.isEmpty ? null : albumId,
+      'albumTitle': field(album, ['title', 'name', 'albumName']),
     };
   }
 
@@ -112,6 +113,23 @@ class CatalogApi {
       'artist': field(row, ['singername', 'singerName']),
       'artworkUrl': _art(id),
     };
+  }
+
+  Future<List<Map>> home() async {
+    final data = await _call('newsong.NewSongServer', 'get_new_song_info', {
+      'type': 5,
+    });
+    final songs = <Map>[];
+    for (final raw in rowsOf(data['songlist'])) {
+      final row = recordOf(raw);
+      songs.add({
+        ..._track(row),
+        'artists': [
+          for (final singer in rowsOf(row['singer'])) _artist(recordOf(singer)),
+        ],
+      });
+    }
+    return songs;
   }
 
   Future<Map> _search(CatalogRequest req) async {

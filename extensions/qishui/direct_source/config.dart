@@ -3,7 +3,7 @@ import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 const config = ExtensionConfig(
   id: 'qishui',
   name: '汽水音乐',
-  version: '1.1.0',
+  version: '1.2.0',
   author: 'Musaic Extensions',
   icon: 'icon.png',
   entrypoint: 'QishuiExtension',
@@ -30,6 +30,14 @@ const config = ExtensionConfig(
         '/api/luna/v1/platform/media/mget/',
       ],
       methods: [HttpMethod.post],
+      requestHeaders: ['user-agent', 'access-token', 'content-type'],
+      allowBody: true,
+      maxResponseBytes: 1048576,
+    ),
+    NetworkPermission(
+      origin: 'https://open.douyin.com',
+      methods: [HttpMethod.post],
+      paths: ['/api/luna/v1/platform/feed/song-tab/'],
       requestHeaders: ['user-agent', 'access-token', 'content-type'],
       allowBody: true,
       maxResponseBytes: 1048576,

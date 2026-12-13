@@ -1,6 +1,8 @@
 # YouTube Music 扩展
 
-1.1.1 可以在曲目搜索框内粘贴 `https://music.youtube.com/watch?v=5NV6Rdv1a3I`、YouTube 的 watch 链接或 `youtu.be` 短链接。只取视频 ID，调用 `next` 精确查询，不把分享参数提交给搜索接口。
+1.2.0 从访客首页读取歌曲、专辑和艺人，在同一插件实例内共享首批数据。清空关键词后恢复首页。服务在当前地区不可用时，首页、歌曲搜索、专辑和歌词可能没有内容。单曲链接与艺人检索独立请求。
+
+可以在曲目搜索框内粘贴 `https://music.youtube.com/watch?v=5NV6Rdv1a3I`、YouTube 的 watch 链接或 `youtu.be` 短链接。只取视频 ID，调用 `next` 精确查询，不把分享参数提交给搜索接口。
 
 扩展直接连接 YouTube Music 的访客端点，提供曲目、艺人和专辑查询，以及上游提供的时间轴或纯文本歌词。曲目搜索支持翻页，曲库支持按曲目、艺人和专辑 ID 查找。签名包只请求 `music.youtube.com` 的三个精确 POST 路径，无需部署中转。
 

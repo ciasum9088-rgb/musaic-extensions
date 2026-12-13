@@ -7,6 +7,9 @@ class CatalogApi {
   CatalogApi(this._context);
   final ExtensionContext _context;
 
+  // The relay protocol has no recommendations endpoint.
+  Future<List<Map>> home() async => [];
+
   Future<Map?> read(String path, [Map<String, String> query = const {}]) async {
     final uri = Uri.parse(
       '$_origin$path',

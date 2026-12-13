@@ -141,9 +141,9 @@ final class YouTubeMusicSdk extends MusicProvider {
     final entries = arr(at(model, '/lyricsData/timedLyricsData'));
     final lines = <({int start, int? end, String text})>[];
     for (final entry in entries) {
-      final line = str(
-        obj(entry)['lyricLine'],
-      )?.trim().replaceAll(RegExp(r'\s+'), ' ');
+      final line = str(obj(entry)['lyricLine'])
+          ?.trim()
+          .replaceAll(RegExp(r'\s+'), ' ');
       final start = integer(at(entry, '/cueRange/startTimeMilliseconds'));
       if (line == null ||
           start == null ||
@@ -271,9 +271,9 @@ final class YouTubeMusicSdk extends MusicProvider {
       final album = _albumFrom(page, collection.id);
       final credits = _credits(header);
       final year = int.tryParse(
-        RegExp(
-              r'\b\d{4}\b',
-            ).firstMatch(_runs(obj(header)['subtitle']) ?? '')?.group(0) ??
+        RegExp(r'\b\d{4}\b')
+                .firstMatch(_runs(obj(header)['subtitle']) ?? '')
+                ?.group(0) ??
             '',
       );
       final shelf = _first(page, 'musicShelfRenderer') ?? page;
@@ -299,9 +299,8 @@ final class YouTubeMusicSdk extends MusicProvider {
     final page = await _browse(rawId.startsWith('VL') ? rawId : 'VL$rawId');
     final tracks = await _readBrowse(page, _tracks);
     return CollectionDetail(
-      tracks: {
-        for (final track in tracks) track.id: track,
-      }.values.toList(growable: false),
+      tracks: {for (final track in tracks) track.id: track}.values
+          .toList(growable: false),
     );
   }
 
@@ -607,9 +606,9 @@ Object? _first(Object? value, String key) => _values(value, key).firstOrNull;
 String? _runs(Object? node) =>
     str(obj(node)['simpleText']) ??
     str(
-      arr(
-        obj(node)['runs'],
-      ).map((entry) => str(obj(entry)['text']) ?? '').join(),
+      arr(obj(node)['runs'])
+          .map((entry) => str(obj(entry)['text']) ?? '')
+          .join(),
     );
 
 String? _pageType(Object? endpoint) => str(

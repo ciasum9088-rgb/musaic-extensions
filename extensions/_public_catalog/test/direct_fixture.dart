@@ -29,7 +29,7 @@ Future<void> main(List<String> args) async {
     );
     final runtime = FlutterEvalRuntime(timeout: const Duration(seconds: 30));
     var count = 0;
-    final host = ExtensionHost(
+    ExtensionHost createHost() => ExtensionHost(
       artifact,
       logger: (_, _) {},
       requestTransport: live
@@ -42,6 +42,7 @@ Future<void> main(List<String> args) async {
               return NetworkReply(200, jsonEncode(fixture(id, url, body)));
             },
     );
+    final host = createHost();
     try {
       await runtime.initialize();
       final instance = await runtime.load(artifact, host);
@@ -67,6 +68,53 @@ Future<void> main(List<String> args) async {
       for (var i = 0; i < permissions.length; i++) {
         host.network.grant(i);
       }
+      const home = CatalogQuery(limit: 1);
+      final featured = await instance.queryTracks(home);
+      final afterHome = count;
+      check(
+        featured.items.isNotEmpty && featured.nextCursor != null,
+        'Expected recommendations',
+      );
+      if (!live && id != 'kugou') {
+        final url = featured.items.single.extra['artworkUrl'] as String;
+        check(
+          id == 'qq'
+              ? url.contains('T002R500x500')
+              : url.endsWith('/abc==/81.jpg?param=480y480'),
+          'Bounded catalog artwork',
+        );
+      }
+      final another = await instance.queryTracks(
+        CatalogQuery(limit: 1, cursor: featured.nextCursor!),
+      );
+      check(
+        featured.items.single.ref.id != another.items.single.ref.id,
+        'Home paging',
+      );
+      check((await instance.queryAlbums(home)).items.isNotEmpty, 'Home albums');
+      check(
+        (await instance.queryArtists(home)).items.isNotEmpty,
+        'Home artists',
+      );
+      check(
+        count == afterHome && (live || count == 1),
+        'Shared recommendations',
+      );
+      await rejected(
+        () => instance.queryArtists(
+          CatalogQuery(limit: 1, cursor: featured.nextCursor),
+        ),
+        'cursor',
+      );
+      final albums = await instance.queryAlbums(
+        const CatalogQuery(text: text, limit: 1),
+      );
+      check(albums.items.isNotEmpty, 'Albums matching songs');
+      check(
+        (await instance.queryTracks(home)).items.single.ref.id ==
+            featured.items.single.ref.id,
+        'Clear search',
+      );
       final first = await search();
       final song = first.items.single;
       print('$id search ${song.title}, ${song.ref.id}');
@@ -135,6 +183,22 @@ Future<void> main(List<String> args) async {
       print('$id album ${info.title}, ${songs.items.length} tracks');
       host.network.revoke(0);
       await rejected(() => search(), 'Network denied');
+      if (!live && id != 'qq') {
+        final oldGrants = createHost()..network.grant(0);
+        try {
+          final updated = await runtime.load(artifact, oldGrants);
+          final before = count;
+          check(
+            (await updated.queryTracks(home)).items.isNotEmpty &&
+                (await updated.queryAlbums(home)).items.isNotEmpty &&
+                (await updated.queryArtists(home)).items.isNotEmpty &&
+                count == before + 1,
+            'Old search grant without recommendations',
+          );
+        } finally {
+          oldGrants.close();
+        }
+      }
       print('$id passed');
     } finally {
       await runtime.dispose();
@@ -192,6 +256,10 @@ Map qq(Uri url, String? body) {
     slot: {'code': 0, 'data': data},
   };
   switch (call['method']) {
+    case 'get_new_song_info':
+      return result({
+        'songlist': [track(1), track(1), track(2)],
+      });
     case 'DoSearchForQQMusicLite':
       check(params['query'] == '周杰伦', 'QQ text');
       final page = params['page_num'] as int;
@@ -231,7 +299,11 @@ Map netease(Uri url, String body) {
   check(url.host == 'music.163.com', 'Unexpected NetEase host');
   final p = Uri.splitQueryString(body);
   const artist = {'id': 71, 'name': '周杰伦'};
-  const album = {'id': 81, 'name': '专辑'};
+  const album = {
+    'id': 81,
+    'name': '专辑',
+    'picUrl': 'http://p1.music.126.net/abc==/81.jpg',
+  };
   const song = {
     'id': 41,
     'name': '曲目',
@@ -241,8 +313,22 @@ Map netease(Uri url, String body) {
   };
   const ok = {'code': 200};
   switch (url.path) {
+    case '/api/personalized/newsong':
+      return {
+        ...ok,
+        'result': [
+          {'song': song},
+          {'song': song},
+          {
+            'song': {...song, 'id': 42},
+          },
+        ],
+      };
     case '/api/cloudsearch/pc':
-      check(p['s'] == '周杰伦' && p['limit'] == '1', 'NetEase form');
+      check(
+        p['s'] == '华语流行' || (p['s'] == '周杰伦' && p['limit'] == '1'),
+        'NetEase form',
+      );
       return {
         ...ok,
         'result': {
@@ -295,18 +381,34 @@ Map kugou(Uri url, String? body) {
     'FileHash': _hash,
     'SongName': '曲目',
     'AlbumID': 81,
+    'AlbumName': '专辑',
+    'singerinfo': [
+      {'id': 71, 'name': '周杰伦'},
+    ],
     'MixSongID': 41,
     'audio_info': {'hash': _hash},
   };
   final params = url.queryParameters;
-  final payload = body == null ? {} : jsonDecode(body) as Map;
+  final payload = body == null || body.isEmpty ? {} : jsonDecode(body) as Map;
   Map result(Object data) => {'status': 1, 'data': data};
   if (url.host == 'gateway.kugou.com' || url.host == 'openapi.kugou.com') {
     check(params['signature']?.length == 32, 'Missing signature');
   }
   switch (url.path) {
+    case '/everyday_song_recommend':
+      check(
+        url.host == 'gateway.kugou.com' && (body == null || body.isEmpty),
+        'Daily host and body',
+      );
+      return result({
+        'song_list': [
+          song,
+          song,
+          {...song, 'FileHash': _other, 'MixSongID': 42},
+        ],
+      });
     case '/song_search_v2':
-      check(params['keyword'] == '周杰伦', 'Kugou query');
+      check(['周杰伦', '华语流行'].contains(params['keyword']), 'Kugou query');
       return result({
         'lists': [
           params['page'] == '1'

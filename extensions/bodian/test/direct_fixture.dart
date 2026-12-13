@@ -8,6 +8,7 @@ import 'package:musaic_bodian/protocol.dart';
 import 'package:musaic_bodian_extension/direct_sources.dart';
 import 'package:musaic_extension_compiler/musaic_extension_compiler.dart';
 import 'package:musaic_extension_runtime/musaic_extension_runtime.dart';
+import 'package:musaic_extension_runtime/file_music_source_storage.dart';
 import 'package:musaic_extension_runtime_flutter_eval/musaic_extension_runtime_flutter_eval.dart';
 import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 
@@ -25,32 +26,125 @@ Future<void> main(List<String> args) async {
     (_, _) => throw StateError('Unexpected browser login'),
   );
   final upstream = _Bodian();
+  final folder = await Directory.systemTemp.createTemp('bodian_profile_');
   final host = ExtensionHost(
     artifact,
     account: account,
     logger: (_, _) {},
     requestTransport: live ? null : upstream.request,
+    accountTransport: live ? null : upstream.personal,
+    openStorage: (scope) => FileMusicSourceStorage(() async => folder, scope),
     transport: live
         ? null
         : (_, uri, recheck) async {
             recheck();
             _expect(
-              uri.origin == 'https://ga-sycdn.kuwo.cn',
+              uri.origin == 'https://stream.example.org' ||
+                  uri.origin == 'https://image.example.org',
               'Unexpected media origin',
             );
             return NetworkReply(200, '', media: Uint8List.fromList([1, 2, 3]));
           },
-  );
+  )..network.allowPublicMedia = true;
   final runtime = FlutterEvalRuntime(timeout: const Duration(seconds: 20));
   try {
     await runtime.initialize();
     final instance = await runtime.load(artifact, host);
     final search = SearchPageRequest('周杰伦', limit: 2);
+    const home = CatalogQuery(text: '  ', limit: 2);
+    await _reject(() => instance.queryTracks(home));
     await _reject(() => instance.searchMusicPage(search));
     _expect(upstream.requests == 0, 'Search bypassed permission');
     host.network.grant(0);
+    final songs = await instance.queryTracks(home);
+    final releases = await instance.queryAlbums(home);
+    final performers = await instance.queryArtists(home);
+    for (final page in [songs, releases, performers]) {
+      _expect(page.items.length == 2, 'Missing default catalog items');
+      _expect(
+        page.items[0].ref.id != page.items[1].ref.id,
+        'Repeated default item',
+      );
+      _expect(
+        page.items.first.extra['artworkUrl'] != null,
+        'Missing default artwork',
+      );
+    }
+    final second = await instance.queryTracks(
+      CatalogQuery(limit: 2, cursor: songs.nextCursor!),
+    );
+    _expect(
+      !songs.items.any((s) => s.ref.id == second.items.first.ref.id),
+      'Default page repeated',
+    );
+    await _reject(
+      () => instance.queryAlbums(
+        CatalogQuery(limit: 2, cursor: songs.nextCursor),
+      ),
+    );
+    if (!live) {
+      _expect(
+        upstream.requests == 1,
+        'Tabs should share one recommendation response',
+      );
+      _expect(
+        releases.items.first.title == '叶惠美' &&
+            releases.items.last.ref.id == '82',
+        'Wrong albums',
+      );
+      _expect(
+        performers.items.first.title == '周杰伦' &&
+            performers.items.last.ref.id == '72',
+        'Wrong credits',
+      );
+      _expect(
+        second.items.single.ref.id == '43' && second.nextCursor == null,
+        'Wrong last page',
+      );
+    }
+    final lists = await instance.queryPlaylists(const CatalogQuery(limit: 1));
+    final list = lists.items.single;
+    _expect(
+      list.ref.scope == ResourceScope.catalog &&
+          list.extra['artworkUrl'] != null,
+      'Public playlist',
+    );
+    final moreLists = await instance.queryPlaylists(
+      CatalogQuery(limit: 1, cursor: lists.nextCursor!),
+    );
+    _expect(
+      moreLists.items.single.ref.id != list.ref.id,
+      'Playlist page repeated',
+    );
+    host.network.grant(5);
+    final contents = await instance.queryTracks(CatalogQuery(parent: list.ref));
+    host.network.revoke(5);
+    _expect(contents.items.isNotEmpty, 'Empty recommended playlist');
     final page = (await instance.searchMusicPage(search)).tracks;
+    final matchingAlbums = await instance.queryAlbums(
+      const CatalogQuery(text: '周杰伦', limit: 2),
+    );
+    _expect(matchingAlbums.items.isNotEmpty, 'Missing albums for keyword');
+    if (!live)
+      _expect(
+        matchingAlbums.items.single.ref.id == '81',
+        'Repeated album in search results',
+      );
+    final restoredDaily = await instance.queryTracks(home);
+    _expect(
+      restoredDaily.items.first.ref.id == songs.items.first.ref.id,
+      'Clearing search lost recommendations',
+    );
     _expect(page.items.length == 2, 'Expected two search results');
+    final artwork = page.items.first.extra['artworkUrl'] as String;
+    _expect(
+      !host.network.permits('GET', artwork),
+      'Guest may not read a cover',
+    );
+    _expect(
+      (await host.network.loadArtwork(artwork)).isNotEmpty,
+      'Missing cover',
+    );
     final cursor = page.nextCursor!;
     final requests = upstream.requests;
     await _reject(
@@ -127,8 +221,10 @@ Future<void> main(List<String> args) async {
     host.network.grant(2);
     final playable = await instance.resolveTrack(track);
     _expect(playable.kind == PlaybackKind.preview, 'Expected visitor preview');
-    await _reject(() => host.network.loadAudio(playable.url).bytes);
-    host.network.grant(3);
+    _expect(
+      !host.network.permits('GET', playable.url),
+      'Guest may not read audio',
+    );
     final audio = await host.network.loadAudio(playable.url).bytes;
     _expect(audio.isNotEmpty, 'No preview bytes');
     if (!live) {
@@ -137,7 +233,7 @@ Future<void> main(List<String> args) async {
       _expect(full.kind == PlaybackKind.fullTrack, 'Wrong full track type');
     }
 
-    host.network.grant(4);
+    host.network.grant(3);
     final flow = ExtensionQrLogin(instance, account);
     final challenge = await flow.start();
     _expect(
@@ -157,7 +253,7 @@ Future<void> main(List<String> args) async {
         '(${audio.length} bytes), QR waiting and cancellation',
       );
     } else {
-      host.network.grant(5);
+      host.network.grant(4);
       upstream.qrStatus = 3;
       _expect(
         await flow.poll() == QrLoginStatus.scanned,
@@ -173,11 +269,105 @@ Future<void> main(List<String> args) async {
         account.userId == '41' && sessions.values.isNotEmpty,
         'Wrong host account',
       );
-      _expect(
-        (await instance.currentUser()).id == '41',
-        'Wrong extension profile',
+      // Opening details after confirmation must not depend on the login instance.
+      final reopened = await ExtensionAccount.open(
+        artifact.config.id,
+        artifact.config.account!,
+        _Sessions()..values.addAll(sessions.values),
+        (_, _) => throw StateError('Unexpected browser login'),
       );
+      final details = ExtensionHost(
+        artifact,
+        account: reopened,
+        logger: (_, _) {},
+        openStorage: host.openStorage,
+      );
+      try {
+        final fresh = await runtime.load(artifact, details);
+        final user = await fresh.currentUser();
+        _expect(
+          user.id == '41' &&
+              user.name == 'Fixture' &&
+              user.avatarUrl == 'https://image.example.org/avatar?id=41',
+          'Missing profile after reopening details',
+        );
+        await runtime.unload(fresh);
+      } finally {
+        details.close();
+      }
+      final support = await instance.favoriteSupport();
+      _expect(
+        support.length == 3 &&
+            support.every((s) => !s.canWrite && s.showOnCanvas),
+        'Expected read-only favorites',
+      );
+      Future<Page<CatalogItem>> favorites(
+        MusicResourceKind kind, {
+        String? cursor,
+      }) =>
+          instance.queryFavorites(kind, CatalogQuery(limit: 1, cursor: cursor));
+      await _reject(() => favorites(MusicResourceKind.track));
+      host.network.grant(5);
+      final liked = await favorites(MusicResourceKind.track);
+      _expect(
+        (liked.items.single as Track).title == '晴天',
+        'Missing liked track',
+      );
+      final nextLiked = await favorites(
+        MusicResourceKind.track,
+        cursor: liked.nextCursor!,
+      );
+      _expect(
+        nextLiked.items.single.ref.id == '42' && nextLiked.nextCursor == null,
+        'Liked track pagination',
+      );
+      final saved = await favorites(MusicResourceKind.album);
+      _expect(
+        (saved.items.single as Album).title == '叶惠美',
+        'Missing saved album after non-album rows',
+      );
+      _expect(
+        (await instance.queryTracks(
+          CatalogQuery(parent: saved.items.single.ref),
+        )).items.isNotEmpty,
+        'Cannot open saved album',
+      );
+      final created = await favorites(MusicResourceKind.playlist);
+      final mine = created.items.single;
+      _expect(
+        mine.ref.scope == ResourceScope.account &&
+            (mine as Playlist).title == '自建歌单',
+        'Missing created playlist',
+      );
+      final collected = await favorites(
+        MusicResourceKind.playlist,
+        cursor: created.nextCursor!,
+      );
+      _expect(
+        collected.items.single.ref.id == '4-82' && collected.nextCursor == null,
+        'Mixed playlist and album',
+      );
+      _expect(
+        (await instance.queryTracks(
+              CatalogQuery(parent: mine.ref),
+            )).items.single.ref.id ==
+            '41',
+        'Missing created playlist tracks',
+      );
+      for (final empty in [<String, Object?>{}, <Object?>[]]) {
+        upstream.collection = empty;
+        final page = await favorites(MusicResourceKind.album);
+        _expect(
+          page.items.isEmpty && page.nextCursor == null,
+          'Empty saved albums',
+        );
+      }
+      upstream.collection = {'total': 1};
+      await _reject(() => favorites(MusicResourceKind.album));
+      _expect((await instance.currentUser()).id == '41', 'Wrong profile');
       await account.signOut();
+      await _reject(() => instance.queryTracks(CatalogQuery(parent: mine.ref)));
+      await _reject(() => favorites(MusicResourceKind.track));
       await _reject(instance.currentUser);
       _expect(sessions.values.isEmpty, 'Credentials remain after sign-out');
       final expires = ExtensionQrLogin(instance, account);
@@ -192,6 +382,7 @@ Future<void> main(List<String> args) async {
   } finally {
     await runtime.dispose();
     host.close();
+    await folder.delete(recursive: true);
   }
 }
 
@@ -222,15 +413,76 @@ Future<ExtensionArtifact> _fixtureArtifact() async {
 class _Bodian {
   int requests = 0, qrStatus = 1;
   bool confirmed = false, preview = true;
+  Object? collection;
   static const _song = {
     'id': 41,
     'songName': '晴天',
     'artist': '周杰伦',
     'albumId': 81,
+    'album': '叶惠美',
+    'albumPic': 'http://image.example.org/art/41?size=700',
     'duration': 269,
   };
   static const _artist = {'artistId': 71, 'name': '周杰伦'};
   static const _album = {'albumId': 81, 'name': '叶惠美'};
+
+  Future<NetworkReply> personal(
+    String method,
+    Uri uri,
+    Map<String, String> headers,
+    String? body,
+    void Function() recheck,
+  ) async {
+    recheck();
+    final query = uri.queryParameters;
+    _expect(
+      method == 'GET' &&
+          body == null &&
+          headers['token'] == 'fixture-token' &&
+          query['token'] == 'fixture-token' &&
+          query['uid'] == '41' &&
+          query['userId'] == '41' &&
+          query['fromUid'] == '41',
+      'Missing signed-in account',
+    );
+    final first = query['pn'] == '1';
+    switch (uri.path) {
+      case '/api/service/playlist/userCreate':
+        return _ok({
+          'playLists': [
+            {'id': 555, 'name': '自建歌单', 'musicCount': 1},
+          ],
+        });
+      case '/api/service/playlist/555/musicList':
+        _expect(query['source'] == '5', 'Wrong playlist source');
+        return _ok({
+          'list': [_song],
+          'total': 1,
+        });
+      case '/api/service/playlist/fond':
+        return _ok({'id': 391, 'sourceType': 5});
+      case '/api/service/playlist/391/musicList':
+        _expect(query['source'] == '5', 'Incorrect liked source');
+        return _ok({
+          'list': [
+            {..._song, 'id': first ? 41 : 42},
+          ],
+          'total': 2,
+        });
+      case '/api/service/collect/4/list':
+        if (collection != null) return _ok(collection!);
+        return _ok({
+          'playLists': [
+            first
+                ? {'sourceType': 4, 'id': 82, 'name': 'Playlist'}
+                : {..._album, 'sourceType': 6},
+          ],
+          'total': 2,
+        });
+      default:
+        throw StateError('Unexpected private path');
+    }
+  }
 
   Future<NetworkReply> request(
     String method,
@@ -261,6 +513,53 @@ class _Bodian {
       );
     }
     switch (path) {
+      case '/api/service/finds/playlist':
+        const playlist = {
+          'id': 301,
+          'name': '推荐',
+          'pic': 'https://image.example.org/list/301',
+        };
+        return _ok({
+          'lists': [
+            {
+              'playLists': [
+                playlist,
+                playlist,
+                {...playlist, 'id': 302},
+              ],
+            },
+          ],
+        });
+      case '/api/service/playlist/301/musicList':
+        _expect(query['source'] == '4', 'Wrong public playlist source');
+        return _ok({
+          'list': [_song],
+          'total': 1,
+        });
+      case '/api/service/home/aiPlaylistDetail':
+        _expect(query['index'] == '0', 'Wrong recommendation list');
+        const credit = {
+          'id': 71,
+          'name': '周杰伦',
+          'pic': 'https://image.example.org/artist/71',
+        };
+        return _ok({
+          'musicList': [
+            {
+              ..._song,
+              'artists': [credit],
+            },
+            {
+              ..._song,
+              'id': 42,
+              'artists': [
+                credit,
+                {'id': 72, 'name': '合唱歌手'},
+              ],
+            },
+            {..._song, 'id': 43, 'albumId': 82, 'album': '七里香', 'artistId': 71},
+          ],
+        });
       case '/api/search/music/list':
         _expect(query['keyword'] == '周杰伦', 'Keyword encoding');
         return _ok({
@@ -313,7 +612,9 @@ class _Bodian {
           preview
               ? {
                   'status': 3,
-                  'audition': {'https': 'https://ga-sycdn.kuwo.cn/preview.mp3'},
+                  'audition': {
+                    'https': 'https://stream.example.org/preview?id=41',
+                  },
                 }
               : {'status': 1},
         );
@@ -322,7 +623,7 @@ class _Bodian {
           method == 'GET' && (jsonDecode(body!) as Map)['musicId'] == 41,
           'Wrong audio body',
         );
-        return _ok({'audioHttpsUrl': 'https://ga-sycdn.kuwo.cn/full.mp3'});
+        return _ok({'audioHttpsUrl': 'https://stream.example.org/full?id=41'});
       case '/api/ucenter/login/qrCode':
         return _ok({'qrCode': 'fixture'});
       case '/api/ucenter/login/qrCodeStatus':
@@ -336,7 +637,11 @@ class _Bodian {
         return confirmed
             ? _ok({
                 'token': 'fixture-token',
-                'userInfo': {'id': 41, 'nickname': 'Fixture'},
+                'userInfo': {
+                  'id': 41,
+                  'nickname': 'Fixture',
+                  'headImg': 'http://image.example.org/avatar?id=41',
+                },
               })
             : const NetworkReply(200, '{"code":11027}');
       default:
@@ -344,7 +649,7 @@ class _Bodian {
     }
   }
 
-  NetworkReply _ok(Map<String, Object?> data) =>
+  NetworkReply _ok(Object data) =>
       NetworkReply(200, jsonEncode({'code': 200, 'data': data}));
 }
 

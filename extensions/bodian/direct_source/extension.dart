@@ -6,28 +6,40 @@ import 'package:musaic_bodian/protocol.dart';
 import 'package:musaic_bodian_extension/md5.dart';
 import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 
-const _mediaOrigin = 'https://ga-sycdn.kuwo.cn';
-
 class BodianExtension
     implements
         MusicSourceExtension,
         PagedSearchCapability,
         TracksCapability,
         AlbumsCapability,
+        PlaylistsCapability,
         ArtistsCapability,
         LyricsCapability,
         PlaybackCapability,
         AccountCapability,
+        FavoritesCapability,
         QrLoginCapability {
   late ExtensionContext _context;
+  static const _collected = '/api/service/collect/4/list';
   late String _device;
   int _loginGeneration = 0;
   String? _qrKey;
   ExtensionUser? _profile;
+  final _dailyTracks = <String, Track>{};
+  final _dailyAlbums = <String, Album>{};
+  final _dailyArtists = <String, Artist>{};
+  final _recommended = <String, Playlist>{};
 
   @override
   Future<void> initialize(ExtensionContext context) async {
     _context = context;
+    if (await context.isSignedIn()) {
+      final previous = await context.accountStorage.read('device');
+      if (previous is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(previous)) {
+        _device = previous;
+        return;
+      }
+    }
     final random = math.Random();
     final device = StringBuffer();
     for (var i = 0; i < 16; i++) {
@@ -46,9 +58,14 @@ class BodianExtension
     bool signed = false,
     bool post = false,
     bool lyrics = false,
+    bool authenticated = false,
     int? emptyCode,
   }) async {
-    final params = <String, String>{...query, 'uid': '-1', 'token': ''};
+    final params = <String, String>{...query};
+    if (!authenticated) {
+      params['uid'] = '-1';
+      params['token'] = '';
+    }
     final text = body == null ? null : jsonEncode(body);
     if (signed) {
       params['timestamp'] = DateTime.now().millisecondsSinceEpoch.toString();
@@ -59,12 +76,18 @@ class BodianExtension
       path,
       params,
     );
-    final response = await _context.request(
-      post ? 'POST' : 'GET',
-      uri.toString(),
-      headers: bodianHeaders(_device),
-      body: text,
-    );
+    final response = authenticated
+        ? await _context.requestAuthenticated(
+            'GET',
+            uri.toString(),
+            headers: bodianHeaders(_device),
+          )
+        : await _context.request(
+            post ? 'POST' : 'GET',
+            uri.toString(),
+            headers: bodianHeaders(_device),
+            body: text,
+          );
     if (response.status == 404 && emptyCode == 20018) return null;
     if (response.status < 200 || response.status >= 300) {
       throw StateError('Bodian returned HTTP ${response.status}');
@@ -74,7 +97,16 @@ class BodianExtension
     final code = _int(value['code']);
     if (emptyCode != null && code == emptyCode) return null;
     if (code != 200) throw StateError('Bodian request failed (code $code)');
-    return value['data'] is Map ? value['data'] as Map : null;
+    final data = value['data'];
+    // An empty collection omits the playLists envelope.
+    if ((path == _collected || path == '/api/service/playlist/userCreate') &&
+        (data is Map && data.isEmpty || data is List && data.isEmpty)) {
+      return {'playLists': []};
+    }
+    if (path == '/api/service/playlist/userCreate' && data is List) {
+      return {'playLists': data};
+    }
+    return data is Map ? data : null;
   }
 
   int? _int(Object? value) => int.tryParse(bodianString(value) ?? '');
@@ -171,6 +203,82 @@ class BodianExtension
     );
   }
 
+  void _addAlbum(Map<String, Album> albums, Track track) {
+    final ref = track.album;
+    final title = bodianString(track.extra['albumTitle']);
+    if (ref == null || title == null || albums.containsKey(ref.id)) return;
+    albums[ref.id] = Album(
+      ref,
+      title,
+      extra: {
+        'artist': track.extra['artist'],
+        'artworkUrl': track.extra['artworkUrl'],
+      },
+    );
+  }
+
+  Future<void> _loadDaily() async {
+    if (_dailyTracks.isNotEmpty) return;
+    final data = await _request(
+      '/api/service/home/aiPlaylistDetail',
+      query: {'index': '0'},
+    );
+    final rows = data?['musicList'];
+    if (rows is! List) throw const FormatException('Missing daily tracks');
+    for (final row in rows) {
+      if (row is! Map) continue;
+      final track = _track(row);
+      if (track == null) continue;
+      _dailyTracks[track.ref.id] = track;
+      _addAlbum(_dailyAlbums, track);
+      final credits = row['artists'];
+      final artists = credits is List && credits.isNotEmpty
+          ? credits
+          : [
+              {
+                'id': row['artistId'],
+                'name': row['artist'],
+                'pic': row['artistPic'],
+              },
+            ];
+      for (final credit in artists) {
+        final artist = credit is Map ? _artist(credit) : null;
+        if (artist != null && !_dailyArtists.containsKey(artist.ref.id)) {
+          _dailyArtists[artist.ref.id] = artist;
+        }
+      }
+    }
+  }
+
+  Future<Page<T>> _daily<T extends MusicEntity>(
+    CatalogQuery query,
+    String kind,
+    Map<String, T> items,
+  ) async {
+    final key = jsonEncode(['daily', kind, query.limit]);
+    final offset = _offset(key, query.cursor);
+    await _loadDaily();
+    final next = offset + query.limit;
+    return Page<T>(
+      items.values.skip(offset).take(query.limit).toList(),
+      nextCursor: next < items.length ? jsonEncode([key, next]) : null,
+    );
+  }
+
+  int _offset(String key, String? cursor) {
+    if (cursor == null) return 0;
+    final state = jsonDecode(cursor);
+    if (state is! List ||
+        state.length != 2 ||
+        state[0] != key ||
+        state[1] is! int ||
+        (state[1] as int) <= 0 ||
+        (state[1] as int) > 10000) {
+      throw const FormatException('Invalid Bodian page cursor');
+    }
+    return state[1] as int;
+  }
+
   Future<Page<T>> _page<T extends MusicEntity>(
     String path,
     String text,
@@ -178,32 +286,25 @@ class BodianExtension
     String? cursor,
     T? Function(Map) convert, {
     bool search = false,
+    bool authenticated = false,
+    String field = 'resultList',
+    String? source,
   }) async {
     final key = jsonEncode([path, text, limit]);
-    var offset = 0;
-    if (cursor != null) {
-      final state = jsonDecode(cursor);
-      if (state is! List ||
-          state.length != 2 ||
-          state[0] != key ||
-          state[1] is! int ||
-          (state[1] as int) <= 0 ||
-          (state[1] as int) > 10000) {
-        throw const FormatException('Invalid Bodian page cursor');
-      }
-      offset = state[1] as int;
-    }
+    final offset = _offset(key, cursor);
     final page = offset ~/ limit;
     final data = await _request(
       path,
+      authenticated: authenticated,
       query: {
+        if (source != null) 'source': source,
         'pn': (search ? page : page + 1).toString(),
         'rn': '$limit',
         if (search) 'keyword': text,
         if (search) 'correct': '1',
       },
     );
-    final rows = data?['resultList'];
+    final rows = data?[field];
     if (rows is! List)
       throw const FormatException('Missing Bodian catalog results');
     final items = <T>[];
@@ -288,9 +389,31 @@ class BodianExtension
     }
     final parent = query.parent;
     if (parent == null) {
+      if (query.text.trim().isEmpty)
+        return _daily<Track>(query, 'tracks', _dailyTracks);
       return (await searchPage(
         SearchPageRequest(query.text, limit: query.limit, cursor: query.cursor),
       )).tracks;
+    }
+    if (parent.kind == MusicResourceKind.playlist) {
+      final parts = parent.id.split('-');
+      final personal = parent.scope == ResourceScope.account;
+      if (parent.sourceId != 'bodian' ||
+          parent.scope == null ||
+          parts.length != 2 ||
+          (parts.first != '4' && !(personal && parts.first == '5'))) {
+        throw const FormatException('Invalid Bodian playlist');
+      }
+      return _page<Track>(
+        '/api/service/playlist/${_id(parts.last)}/musicList',
+        query.text.trim(),
+        query.limit,
+        query.cursor,
+        _track,
+        authenticated: personal,
+        source: parts.first,
+        field: 'list',
+      );
     }
     if (parent.kind != MusicResourceKind.artist &&
         parent.kind != MusicResourceKind.album) {
@@ -319,7 +442,8 @@ class BodianExtension
       );
     }
     final text = query.text.trim();
-    if (query.parent != null || text.isEmpty) return const Page<Artist>([]);
+    if (query.parent != null) return const Page<Artist>([]);
+    if (text.isEmpty) return _daily<Artist>(query, 'artists', _dailyArtists);
     return _page<Artist>(
       '/api/search/artist/list',
       text,
@@ -341,7 +465,17 @@ class BodianExtension
       return Page<Album>(album != null && album.ref.id == id ? [album] : []);
     }
     final parent = query.parent;
-    if (parent == null || parent.kind != MusicResourceKind.artist) {
+    if (parent == null) {
+      if (query.text.trim().isEmpty)
+        return _daily<Album>(query, 'albums', _dailyAlbums);
+      final tracks = await queryTracks(query);
+      final albums = <String, Album>{};
+      for (final track in tracks.items) {
+        _addAlbum(albums, track);
+      }
+      return Page<Album>(albums.values.toList(), nextCursor: tracks.nextCursor);
+    }
+    if (parent.kind != MusicResourceKind.artist) {
       return const Page<Album>([]);
     }
     final id = _checkedId(parent, MusicResourceKind.artist);
@@ -352,6 +486,100 @@ class BodianExtension
       query.cursor,
       _album,
     );
+  }
+
+  void _addPlaylists(
+    Map<String, Playlist> lists,
+    Object? rows,
+    String source,
+    bool personal,
+  ) {
+    if (rows is! List) throw const FormatException('Missing Bodian playlists');
+    for (final row in rows) {
+      if (row is! Map || _int(row['sourceType']) == 6 || row['isFond'] == true)
+        continue;
+      final id = _ref(MusicResourceKind.playlist, row['id']);
+      final name = bodianString(row['name']);
+      if (id == null || name == null) continue;
+      final key = '$source-${id.id}';
+      lists[key] = Playlist(
+        ResourceId(
+          'bodian',
+          MusicResourceKind.playlist,
+          key,
+          scope: personal ? ResourceScope.account : ResourceScope.catalog,
+        ),
+        name,
+        extra: {
+          'artist': bodianString(row['creatorName']),
+          'trackCount': _int(row['musicCount'] ?? row['musicCnt']),
+          'artworkUrl': _artwork(row['pic']),
+        },
+      );
+    }
+  }
+
+  Page<Playlist> _playlistPage(
+    CatalogQuery query,
+    Map<String, Playlist> playlists,
+    bool personal,
+  ) {
+    final text = query.text.trim().toLowerCase();
+    final key = jsonEncode(['playlists', personal, text, query.limit]);
+    final offset = _offset(key, query.cursor);
+    final matches = playlists.values
+        .where(
+          (item) => query.item != null
+              ? item.ref.id == query.item!.id
+              : item.title.toLowerCase().contains(text),
+        )
+        .toList();
+    final next = offset + query.limit;
+    return Page<Playlist>(
+      matches.skip(offset).take(query.limit).toList(),
+      nextCursor: next < matches.length ? jsonEncode([key, next]) : null,
+    );
+  }
+
+  @override
+  Future<Page<Playlist>> queryPlaylists(CatalogQuery query) async {
+    if (query.parent != null) return const Page<Playlist>([]);
+    if (query.item?.scope == ResourceScope.account) return _myPlaylists(query);
+    if (_recommended.isEmpty) {
+      final data = await _request('/api/service/finds/playlist');
+      final groups = data?['lists'];
+      if (groups is! List)
+        throw const FormatException('Missing playlist groups');
+      for (final group in groups) {
+        if (group is Map)
+          _addPlaylists(_recommended, group['playLists'], '4', false);
+      }
+    }
+    return _playlistPage(query, _recommended, false);
+  }
+
+  Future<Page<Playlist>> _myPlaylists(CatalogQuery query) async {
+    final lists = <String, Playlist>{};
+    final owned = await _request(
+      '/api/service/playlist/userCreate',
+      authenticated: true,
+    );
+    _addPlaylists(lists, owned?['playLists'], '5', true);
+    for (var page = 1; page <= 100; page++) {
+      final saved = await _request(
+        _collected,
+        authenticated: true,
+        query: {'pn': '$page', 'rn': '100'},
+      );
+      final rows = saved?['playLists'];
+      _addPlaylists(lists, rows, '4', true);
+      final total = _int(saved?['total']);
+      if (rows is! List ||
+          rows.isEmpty ||
+          (total == null ? rows.length < 100 : page * 100 >= total))
+        break;
+    }
+    return _playlistPage(query, lists, true);
   }
 
   @override
@@ -441,10 +669,9 @@ class BodianExtension
         media.scheme != 'https' ||
         media.userInfo.isNotEmpty ||
         media.hasFragment ||
-        media.origin != _mediaOrigin) {
-      throw StateError(
-        'Bodian returned no playable URL on the approved media origin',
-      );
+        media.host.isEmpty ||
+        media.hasPort) {
+      throw StateError('Bodian returned no valid HTTPS media URL');
     }
     return PlayableResource(
       track,
@@ -525,12 +752,96 @@ class BodianExtension
 
   @override
   Future<ExtensionUser> currentUser() async {
+    if (!await _context.isSignedIn()) throw StateError('Sign in first');
     final profile = _profile;
-    if (profile == null ||
-        !await _context.isSignedIn() ||
-        !identical(profile, _profile)) {
-      throw StateError('Bodian profile unavailable in this extension instance');
+    if (profile != null) {
+      await _context.accountStorage.write('device', _device);
+      await _context.accountStorage.write('profile', profile.toWire());
+      _profile = null;
+      return profile;
     }
-    return profile;
+    final saved = await _context.accountStorage.read('profile');
+    if (saved is! Map) throw StateError('Bodian profile unavailable');
+    return ExtensionUser(
+      saved['id'] as String,
+      saved['name'] as String,
+      avatarUrl: _artwork(saved['avatarUrl']),
+    );
   }
+
+  @override
+  Future<List<FavoriteSupport>> favoriteSupport() async => [
+    const FavoriteSupport(
+      MusicResourceKind.track,
+      canWrite: false,
+      showOnCanvas: true,
+    ),
+    const FavoriteSupport(
+      MusicResourceKind.album,
+      canWrite: false,
+      showOnCanvas: true,
+    ),
+    const FavoriteSupport(
+      MusicResourceKind.playlist,
+      canWrite: false,
+      showOnCanvas: true,
+    ),
+  ];
+
+  @override
+  Future<Page<CatalogItem>> queryFavorites(
+    MusicResourceKind kind,
+    CatalogQuery query,
+  ) async {
+    if (kind == MusicResourceKind.playlist &&
+        query.parent == null &&
+        query.item == null) {
+      return _myPlaylists(query);
+    }
+    if (query.parent != null ||
+        query.item != null ||
+        (kind != MusicResourceKind.track && kind != MusicResourceKind.album)) {
+      throw const FormatException('Unsupported favorites query');
+    }
+    final songs = kind == MusicResourceKind.track;
+    var path = _collected;
+    String? source;
+    if (songs) {
+      final liked = await _request(
+        '/api/service/playlist/fond',
+        authenticated: true,
+      );
+      final id = _id(bodianString(liked?['id']) ?? '');
+      source = bodianString(liked?['sourceType']) ?? '5';
+      path = '/api/service/playlist/$id/musicList';
+    }
+    // Saved albums are mixed with playlists. Skip empty batches within one request.
+    var cursor = query.cursor;
+    for (var batch = 1; ; batch++) {
+      final result = await _page<MusicEntity>(
+        path,
+        query.text.trim(),
+        query.limit,
+        cursor,
+        songs ? _track : _savedAlbum,
+        authenticated: true,
+        source: source,
+        field: songs ? 'list' : 'playLists',
+      );
+      cursor = result.nextCursor;
+      if (result.items.isNotEmpty || cursor == null || batch == 10)
+        return result;
+    }
+  }
+
+  Album? _savedAlbum(Map row) =>
+      _int(row['sourceType']) == 6 ? _album(row) : null;
+
+  @override
+  Future<bool> isFavorite(ResourceId ref) async =>
+      throw UnsupportedError('Favorite lookup unavailable');
+
+  @override
+  Future<void> setFavorite(ResourceId ref, bool favorite) async =>
+      throw UnsupportedError('Read-only favorites');
 }

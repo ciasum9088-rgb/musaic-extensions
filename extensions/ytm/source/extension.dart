@@ -16,6 +16,7 @@ class YouTubeMusicExtension
         AlbumsCapability,
         LyricsCapability {
   late ExtensionContext _context;
+  Map? _featured;
 
   @override
   Future<void> initialize(ExtensionContext context) async {
@@ -23,7 +24,29 @@ class YouTubeMusicExtension
   }
 
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() async {
+    _featured = null;
+  }
+
+  Future<Map> _home(String? token) async {
+    if (token != null) throw const FormatException('Invalid home cursor');
+    final cached = _featured;
+    if (cached != null) return cached;
+    final data = await _browse('FEmusic_home', null);
+    // Shelf continuations are local to a carousel, not the whole home feed.
+    final cards = _all(data, 'musicTwoRowItemRenderer');
+    final rows = _all(data, _row);
+    final result = {
+      'cards': [
+        for (final card in cards) {'musicTwoRowItemRenderer': card},
+      ],
+      'rows': [
+        for (final row in rows) {_row: row},
+      ],
+    };
+    if (cards.isNotEmpty || rows.isNotEmpty) _featured = result;
+    return result;
+  }
 
   Future<Map> _post(String endpoint, Map body, {bool mobile = false}) async {
     // The mobile browse envelope includes large framework updates outside contents.
@@ -89,6 +112,14 @@ class YouTubeMusicExtension
     }
     final parent = query.parent;
     if (parent == null) {
+      if (query.text.trim().isEmpty)
+        return _page<Track>(
+          'home/tracks',
+          query.limit,
+          query.cursor,
+          _home,
+          _tracks,
+        );
       return (await searchPage(
         SearchPageRequest(query.text, limit: query.limit, cursor: query.cursor),
       )).tracks;
@@ -131,7 +162,15 @@ class YouTubeMusicExtension
       return Page<Artist>(artist == null ? [] : [artist]);
     }
     final text = query.text.trim();
-    if (query.parent != null || text.isEmpty) return const Page<Artist>([]);
+    if (query.parent != null) return const Page<Artist>([]);
+    if (text.isEmpty)
+      return _page<Artist>(
+        'home/artists',
+        query.limit,
+        query.cursor,
+        _home,
+        _artists,
+      );
     return _page<Artist>(
       'artists/$text',
       query.limit,
@@ -157,7 +196,14 @@ class YouTubeMusicExtension
       return const Page<Album>([]);
     }
     final text = query.text.trim();
-    if (parent == null && text.isEmpty) return const Page<Album>([]);
+    if (parent == null && text.isEmpty)
+      return _page<Album>(
+        'home/albums',
+        query.limit,
+        query.cursor,
+        _home,
+        _albums,
+      );
     final id = parent == null ? null : _key(parent, MusicResourceKind.artist);
     return _page<Album>(
       'albums/$id/$text',
@@ -439,6 +485,18 @@ List<Track> _tracks(Object? data) {
       _seconds(_text(_get(fixed, 'text'))) ?? duration,
     );
   }
+  for (final card in _all(data, 'musicTwoRowItemRenderer')) {
+    final watch = _get(_get(card, 'navigationEndpoint'), 'watchEndpoint');
+    final id = _string(_get(watch, 'videoId'));
+    final title = _text(_get(card, 'title'));
+    if (id == null ||
+        title == null ||
+        !_validId(id, MusicResourceKind.track) ||
+        rows.containsKey(id))
+      continue;
+    final byline = _get(card, 'subtitle');
+    rows[id] = _track(id, title, _credit(byline), null, card, null);
+  }
   return rows.values.toList();
 }
 
@@ -451,7 +509,9 @@ List<Artist> _artists(Object? data) {
       if (artist != null) rows[artist.ref.id] = artist;
     }
   }
-  for (final row in _all(data, _row)) {
+  final cards = _all(data, 'musicTwoRowItemRenderer');
+  cards.addAll(_all(data, _row));
+  for (final row in cards) {
     final artist = _artistRow(row);
     if (artist != null) rows[artist.ref.id] = artist;
   }
@@ -465,7 +525,13 @@ Artist? _artistRow(Object? row, {bool allowChannel = false}) {
       !(allowChannel && kind == 'MUSIC_PAGE_TYPE_USER_CHANNEL'))
     return null;
   final id = _string(_get(endpoint, 'browseId'));
-  return id == null ? null : _artist(id, _text(_columnText(row, 0)), row);
+  return id == null
+      ? null
+      : _artist(
+          id,
+          _text(_get(row, 'title')) ?? _text(_columnText(row, 0)),
+          row,
+        );
 }
 
 Artist? _artist(String id, String? title, Object? row) =>

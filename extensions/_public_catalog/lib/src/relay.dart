@@ -152,6 +152,7 @@ class CatalogRelay {
       'title': track.title,
       if (albumId != null && _albumPattern.hasMatch(albumId))
         'albumId': albumId,
+      'albumTitle': track.album,
       'artist': track.artist,
       if (track.durationSeconds.isFinite && track.durationSeconds > 0)
         'durationMs': (track.durationSeconds * 1000).round(),
