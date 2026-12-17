@@ -3,7 +3,7 @@ import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 const config = ExtensionConfig(
   id: 'bodian',
   name: '波点音乐',
-  version: '1.1.7',
+  version: '1.1.9',
   author: 'Musaic Extensions',
   icon: 'icon.png',
   entrypoint: 'BodianExtension',
@@ -12,6 +12,11 @@ const config = ExtensionConfig(
     credentialHeaders: ['uid', 'token'],
     credentialQuery: ['uid', 'token'],
     userIdQuery: ['userId', 'fromUid'],
+    querySignatureSeed: 'kuwotest',
+    signedQueryPaths: [
+      '/api/service/playlist/music',
+      '/api/service/playlist/music/delete',
+    ],
   ),
   capabilities: [
     MusicCapability.search,
@@ -33,6 +38,7 @@ const config = ExtensionConfig(
         '/api/search/music/list',
         '/api/search/artist/list',
         '/api/service/music/info',
+        '/api/service/home/aiPlaylistDetail',
         '/api/service/finds/playlist',
         '/api/service/artist/**',
         '/api/service/album/**',
@@ -143,6 +149,28 @@ const config = ExtensionConfig(
         'qimei36',
       ],
       maxResponseBytes: 1048576,
+    ),
+    NetworkPermission(
+      origin: 'https://bd-api.kuwo.cn',
+      methods: [HttpMethod.post],
+      paths: [
+        '/api/service/playlist/music',
+        '/api/service/playlist/music/delete',
+      ],
+      requestHeaders: [
+        'user-agent',
+        'plat',
+        'channel',
+        'ver',
+        'svrver',
+        'api-ver',
+        'brand',
+        'net',
+        'content-type',
+        'devid',
+        'qimei36',
+      ],
+      allowBody: true,
     ),
   ],
 );

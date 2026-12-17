@@ -52,20 +52,30 @@ Future<void> main(List<String> args) async {
     final instance = await runtime.load(artifact, host);
     final search = SearchPageRequest('周杰伦', limit: 2);
     const home = CatalogQuery(text: '  ', limit: 2);
-    for (final page in [
-      await instance.queryTracks(home),
-      await instance.queryAlbums(home),
-      await instance.queryArtists(home),
-      await instance.queryPlaylists(home),
-    ]) {
-      _expect(page.items.isEmpty && page.nextCursor == null, 'Empty catalog');
-    }
+    await _reject(() => instance.queryTracks(home));
     await _reject(() => instance.searchMusicPage(search));
-    _expect(
-      upstream.requests == 0,
-      'Empty catalog or denied search made a request',
-    );
+    _expect(upstream.requests == 0, 'Denied catalog reached upstream');
     host.network.grant(0);
+    final songs = await instance.queryTracks(home);
+    final albumsHome = await instance.queryAlbums(home);
+    final artistsHome = await instance.queryArtists(home);
+    final defaults = await instance.queryPlaylists(home);
+    for (final page in [songs, albumsHome, artistsHome, defaults]) {
+      _expect(page.items.isNotEmpty, 'Missing default catalog items');
+    }
+    if (!live) {
+      _expect(
+        upstream.requests == 2,
+        'Default tabs should reuse the daily response',
+      );
+      final next = await instance.queryTracks(
+        CatalogQuery(limit: 2, cursor: songs.nextCursor!),
+      );
+      _expect(
+        next.items.single.ref.id == '43' && next.nextCursor == null,
+        'Wrong default catalog next page',
+      );
+    }
     // The upstream playlist directory has no dedicated keyword search API.
     // Exercise its keyword filter with the deterministic catalog fixture.
     if (!live) {
@@ -103,18 +113,15 @@ Future<void> main(List<String> args) async {
         'Repeated album in search results',
       );
     final beforeClear = upstream.requests;
-    for (final page in [
-      await instance.queryTracks(home),
-      await instance.queryAlbums(home),
-      await instance.queryArtists(home),
-      await instance.queryPlaylists(home),
-    ]) {
-      _expect(
-        page.items.isEmpty && page.nextCursor == null,
-        'Clearing search must empty the catalog',
-      );
-    }
-    _expect(upstream.requests == beforeClear, 'Clearing search made a request');
+    final restored = await instance.queryTracks(home);
+    _expect(
+      restored.items.first.ref.id == songs.items.first.ref.id,
+      'Clearing search must restore default catalog',
+    );
+    _expect(
+      upstream.requests == beforeClear,
+      'Clearing search reloaded default catalog',
+    );
     _expect(page.items.length == 2, 'Expected two search results');
     final artwork = page.items.first.extra['artworkUrl'] as String;
     _expect(
@@ -278,8 +285,12 @@ Future<void> main(List<String> args) async {
       final support = await instance.favoriteSupport();
       _expect(
         support.length == 3 &&
-            support.every((s) => !s.canWrite && s.showOnCanvas),
-        'Expected read-only favorites',
+            support.every(
+              (s) =>
+                  s.showOnCanvas &&
+                  s.canWrite == (s.kind == MusicResourceKind.track),
+            ),
+        'Expected writable song favorites',
       );
       Future<Page<CatalogItem>> favorites(
         MusicResourceKind kind, {
@@ -301,6 +312,21 @@ Future<void> main(List<String> args) async {
         nextLiked.items.single.ref.id == '42' && nextLiked.nextCursor == null,
         'Liked track pagination',
       );
+      final track = liked.items.single.ref;
+      final other = ResourceId(
+        'bodian',
+        MusicResourceKind.track,
+        '43',
+        scope: ResourceScope.catalog,
+      );
+      _expect(await instance.isFavorite(track), 'Missing favorite state');
+      _expect(!await instance.isFavorite(other), 'Unexpected favorite state');
+      await _reject(() => instance.setFavorite(other, true));
+      host.network.grant(6);
+      await instance.setFavorite(other, true);
+      _expect(await instance.isFavorite(other), 'Song not favorited');
+      await instance.setFavorite(other, false);
+      _expect(!await instance.isFavorite(other), 'Song not unfavorited');
       final saved = await favorites(MusicResourceKind.album);
       _expect(
         (saved.items.single as Album).title == '叶惠美',
@@ -422,6 +448,7 @@ class _Bodian {
   final personalPaths = <String>[];
   bool confirmed = false, preview = true;
   Object? collection;
+  final likedIds = <int>[41, 42];
   static const _song = {
     'id': 41,
     'songName': '晴天',
@@ -445,14 +472,50 @@ class _Bodian {
     personalPaths.add(uri.path);
     final query = uri.queryParameters;
     _expect(
+      headers['token'] == 'fixture-token' &&
+          query['token'] == 'fixture-token' &&
+          query['uid'] == '41',
+      'Missing signed-in account',
+    );
+    if (method == 'POST') {
+      _expect(
+        uri.path == '/api/service/playlist/music' ||
+            uri.path == '/api/service/playlist/music/delete',
+        'Unexpected write path',
+      );
+      final params = Map<String, String>.from(query)..remove('sign');
+      _expect(
+        params.keys.toSet().length == 3 && params.containsKey('timestamp'),
+        'Unexpected signed parameters',
+      );
+      _expect(
+        query['sign'] ==
+            bodianSignature(
+              uri.path,
+              params,
+              body!,
+              (value) => md5.convert(utf8.encode(value)).toString(),
+            ),
+        'Invalid authenticated signature',
+      );
+      final data = jsonDecode(body);
+      _expect(
+        data['playListId'] == 391 && (data['musicIdList'] as List).single == 43,
+        'Wrong mutation target',
+      );
+      if (uri.path.endsWith('/delete')) {
+        likedIds.remove(43);
+      } else {
+        likedIds.add(43);
+      }
+      return _ok({});
+    }
+    _expect(
       method == 'GET' &&
           body == null &&
-          headers['token'] == 'fixture-token' &&
-          query['token'] == 'fixture-token' &&
-          query['uid'] == '41' &&
           query['userId'] == '41' &&
           query['fromUid'] == '41',
-      'Missing signed-in account',
+      'Wrong read request',
     );
     final first = query['pn'] == '1';
     switch (uri.path) {
@@ -474,9 +537,15 @@ class _Bodian {
         _expect(query['source'] == '5', 'Incorrect liked source');
         return _ok({
           'list': [
-            {..._song, 'id': first ? 41 : 42},
+            for (final id
+                in likedIds
+                    .skip(
+                      (int.parse(query['pn']!) - 1) * int.parse(query['rn']!),
+                    )
+                    .take(int.parse(query['rn']!)))
+              {..._song, 'id': id},
           ],
-          'total': 2,
+          'total': likedIds.length,
         });
       case '/api/service/collect/4/list':
         if (collection != null) return _ok(collection!);
@@ -544,6 +613,30 @@ class _Bodian {
         return _ok({
           'list': [_song],
           'total': 1,
+        });
+      case '/api/service/home/aiPlaylistDetail':
+        _expect(query['index'] == '0', 'Wrong recommendation list');
+        const credit = {
+          'id': 71,
+          'name': '周杰伦',
+          'pic': 'https://image.example.org/artist/71',
+        };
+        return _ok({
+          'musicList': [
+            {
+              ..._song,
+              'artists': [credit],
+            },
+            {
+              ..._song,
+              'id': 42,
+              'artists': [
+                credit,
+                {'id': 72, 'name': '合唱歌手'},
+              ],
+            },
+            {..._song, 'id': 43, 'albumId': 82, 'album': '七里香', 'artistId': 71},
+          ],
         });
       case '/api/search/music/list':
         _expect(query['keyword'] == '周杰伦', 'Keyword encoding');
