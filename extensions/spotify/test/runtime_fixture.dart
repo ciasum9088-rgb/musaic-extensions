@@ -293,11 +293,7 @@ Future<void> main(List<String> args) async {
     final support = await instance.favoriteSupport();
     _expect(
       support.length == 3 &&
-          support.every(
-            (kind) =>
-                kind.showOnCanvas &&
-                kind.canWrite == (kind.kind != MusicResourceKind.playlist),
-          ),
+          support.every((kind) => kind.showOnCanvas && kind.canWrite),
       'Favorite kinds',
     );
     final lists = await instance.queryFavorites(
@@ -309,6 +305,7 @@ Future<void> main(List<String> args) async {
           (lists.items.single as Playlist).extra['artworkUrl'] == _artworkUrl,
       'Saved playlists',
     );
+    _expect(await instance.isFavorite(playlist.ref), 'Saved playlist');
     await _reject(() => instance.setFavorite(playlist.ref, false));
     final saved = await instance.queryFavorites(
       MusicResourceKind.track,
@@ -334,6 +331,10 @@ Future<void> main(List<String> args) async {
       await instance.isFavorite(track) && service.edits == 2,
       'Restore saved track',
     );
+    await instance.setFavorite(playlist.ref, false);
+    _expect(!await instance.isFavorite(playlist.ref), 'Remove saved playlist');
+    await instance.setFavorite(playlist.ref, true);
+    _expect(await instance.isFavorite(playlist.ref), 'Restore saved playlist');
     await account.signOut();
     await _reject(instance.currentUser);
     print(
@@ -367,7 +368,7 @@ class _SpotifyFixture {
   int protectedCalls = 0;
   int refreshes = 0;
   int edits = 0;
-  bool saved = true;
+  bool saved = true, savedPlaylist = true;
 
   Future<Uri> browser(Uri uri, Uri redirect) async {
     _expect(
@@ -442,13 +443,19 @@ class _SpotifyFixture {
       'Bearer credentials injected by host',
     );
     if (uri.path == '/v1/me/library') {
+      final uriValue = uri.queryParameters['uris'];
       _expect(
-        uri.queryParameters['uris'] == 'spotify:track:$_trackId',
+        uriValue == 'spotify:track:$_trackId' ||
+            uriValue == 'spotify:playlist:$_playlistId',
         'Library URI',
       );
       _expect(method == 'PUT' || method == 'DELETE', 'Library edit method');
       edits++;
-      saved = method == 'PUT';
+      if (uriValue == 'spotify:playlist:$_playlistId') {
+        savedPlaylist = method == 'PUT';
+      } else {
+        saved = method == 'PUT';
+      }
       return NetworkReply(200, '');
     }
     _expect(method == 'GET', 'Read method');
@@ -545,11 +552,15 @@ class _SpotifyFixture {
           ]),
         );
       case '/v1/me/library/contains':
+        final uriValue = uri.queryParameters['uris'];
         _expect(
-          uri.queryParameters['uris'] == 'spotify:track:$_trackId',
+          uriValue == 'spotify:track:$_trackId' ||
+              uriValue == 'spotify:playlist:$_playlistId',
           'Check library URI',
         );
-        return _json([saved]);
+        return _json([
+          uriValue == 'spotify:playlist:$_playlistId' ? savedPlaylist : saved,
+        ]);
       default:
         throw StateError('Unexpected API route ${uri.path}');
     }

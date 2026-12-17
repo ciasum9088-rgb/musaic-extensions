@@ -158,11 +158,7 @@ class SpotifyExtension
   Future<List<FavoriteSupport>> favoriteSupport() async => const [
     FavoriteSupport(MusicResourceKind.track, showOnCanvas: true),
     FavoriteSupport(MusicResourceKind.album, showOnCanvas: true),
-    FavoriteSupport(
-      MusicResourceKind.playlist,
-      canWrite: false,
-      showOnCanvas: true,
-    ),
+    FavoriteSupport(MusicResourceKind.playlist, showOnCanvas: true),
   ];
 
   @override
@@ -215,7 +211,8 @@ class SpotifyExtension
 
   Map<String, String> _libraryArgs(ResourceId ref) {
     if (ref.kind != MusicResourceKind.track &&
-        ref.kind != MusicResourceKind.album) {
+        ref.kind != MusicResourceKind.album &&
+        ref.kind != MusicResourceKind.playlist) {
       throw const FormatException('Unsupported Spotify favorite type');
     }
     return {'uris': 'spotify:${ref.kind.name}:${_id(ref)}'};

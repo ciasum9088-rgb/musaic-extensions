@@ -1,6 +1,6 @@
 # Spotify 扩展
 
-1.3.0 访客打开曲库时不会请求个人数据。登录后，「我的」和画布展示收藏歌曲、收藏专辑和只读歌单。曲库条目携带可用封面，由宿主统一加载和缓存。
+1.3.1 访客打开曲库时不会请求个人数据。登录后，「我的」和画布展示收藏歌曲、收藏专辑和收藏歌单。曲库条目携带可用封面，由宿主统一加载和缓存。
 
 支持免登录查询公开链接。在详情页仅授权规则 6，选择曲目、艺人、专辑或歌单，粘贴相应的 `https://open.spotify.com/...` 链接或 `spotify:track:…` 等 URI。插件只提取类型和 22 位 ID，用规范链接请求 [Spotify oEmbed](https://developer.spotify.com/documentation/embeds/reference/oembed)，不转发跟踪参数。访客可读标题、原始链接和可用的封面地址。关键词检索、私人曲库和收藏仍需登录。
 
@@ -32,7 +32,7 @@ try {
 
 Lab 自动创建并复用 `%USERPROFILE%\.musaic\keys\plugin-spotify.key`。只分发 V1 源码包。在 Windows Musaic 的「设置 → 实验室」开启「音乐源拓展」后选择「从.musaic安装」。首次安装记录包内公钥，同 ID 更新须沿用原私钥。打包与密钥备份（`../../../musaic/musaic_extension/docs/extension-development.md`）
 
-登录前先授权 API 读取规则。写收藏需另外授权 `PUT` 和 `DELETE /v1/me/library`。封面使用独立只读规则，账号凭据只发送到 `api.spotify.com`。
+登录前先授权 API 读取规则。OAuth 歌单收藏还需要 `playlist-modify-public`，更新后重新登录授权。写收藏需另外授权 `PUT` 和 `DELETE /v1/me/library`。封面使用独立只读规则，账号凭据只发送到 `api.spotify.com`。
 
 ## 验证
 
