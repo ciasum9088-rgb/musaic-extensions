@@ -1,5 +1,23 @@
 # Musaic 音乐源扩展
 
+## macOS 打包与安装
+
+将 `musaic` 和 `musaic-extensions` 放在同一个父目录，使用 Musaic 指定的 Flutter（包含 Dart）版本，见 `../musaic/mise.toml`。如果使用 mise，可在 `musaic` 目录执行 `mise install`，并确认终端中 `dart --version` 可用。
+
+在 `musaic-extensions` 仓库根目录执行：
+
+```bash
+./tool/build_macos.sh
+```
+
+如果 Dart 仅通过 mise 管理，也可从 `musaic-extensions` 根目录执行 `cd ../musaic && mise exec -- ../musaic-extensions/tool/build_macos.sh`。
+
+脚本会自动准备 Dart 依赖，构建默认直连包、Spotify Token 登录版和 YouTube Music 访客版，逐个验签，生成 `dist/` 下的七个文件：`bodian.musaic`、`spotify.musaic`、`ytm.musaic`、`netease.musaic`、`kugou.musaic`、`qq.musaic`、`qishui.musaic`。也可以指定其他输出目录，例如 `./tool/build_macos.sh ./dist/custom`。
+
+签名私钥保存在 `~/.musaic/keys/plugin-<id>.key`，首次打包自动生成。后续更新必须沿用原私钥，请单独备份，仅分发 `.musaic` 文件。
+
+在 Musaic 的「设置 → 实验室」打开「音乐源拓展」，按提示确认后用「从.musaic安装」选择 `dist/` 中的文件。安装后在插件详情页按需授权并查询。
+
 ## Windows 打包与安装
 
 同级检出 `musaic` 和 `musaic-extensions`，使用 Musaic 指定的 Dart 和 Flutter 版本（`../musaic/mise.toml`）。先在 `musaic/musaic_extension` 目录执行 `dart pub get`，再回到 `musaic-extensions` 根目录执行以下 PowerShell 命令。脚本调用同级 Lab 的 V1 源码打包器并逐个验签，输出到 `dist/`。
