@@ -25,9 +25,6 @@ class BodianExtension
   int _loginGeneration = 0;
   String? _qrKey;
   ExtensionUser? _profile;
-  final _dailyTracks = <String, Track>{};
-  final _dailyAlbums = <String, Album>{};
-  final _dailyArtists = <String, Artist>{};
   final _recommended = <String, Playlist>{};
 
   @override
@@ -217,54 +214,6 @@ class BodianExtension
     );
   }
 
-  Future<void> _loadDaily() async {
-    if (_dailyTracks.isNotEmpty) return;
-    final data = await _request(
-      '/api/service/home/aiPlaylistDetail',
-      query: {'index': '0'},
-    );
-    final rows = data?['musicList'];
-    if (rows is! List) throw const FormatException('Missing daily tracks');
-    for (final row in rows) {
-      if (row is! Map) continue;
-      final track = _track(row);
-      if (track == null) continue;
-      _dailyTracks[track.ref.id] = track;
-      _addAlbum(_dailyAlbums, track);
-      final credits = row['artists'];
-      final artists = credits is List && credits.isNotEmpty
-          ? credits
-          : [
-              {
-                'id': row['artistId'],
-                'name': row['artist'],
-                'pic': row['artistPic'],
-              },
-            ];
-      for (final credit in artists) {
-        final artist = credit is Map ? _artist(credit) : null;
-        if (artist != null && !_dailyArtists.containsKey(artist.ref.id)) {
-          _dailyArtists[artist.ref.id] = artist;
-        }
-      }
-    }
-  }
-
-  Future<Page<T>> _daily<T extends MusicEntity>(
-    CatalogQuery query,
-    String kind,
-    Map<String, T> items,
-  ) async {
-    final key = jsonEncode(['daily', kind, query.limit]);
-    final offset = _offset(key, query.cursor);
-    await _loadDaily();
-    final next = offset + query.limit;
-    return Page<T>(
-      items.values.skip(offset).take(query.limit).toList(),
-      nextCursor: next < items.length ? jsonEncode([key, next]) : null,
-    );
-  }
-
   int _offset(String key, String? cursor) {
     if (cursor == null) return 0;
     final state = jsonDecode(cursor);
@@ -290,7 +239,7 @@ class BodianExtension
     String field = 'resultList',
     String? source,
   }) async {
-    final key = jsonEncode([path, text, limit]);
+    final key = jsonEncode([path, text, limit, authenticated, source]);
     final offset = _offset(key, cursor);
     final page = offset ~/ limit;
     final data = await _request(
@@ -327,6 +276,12 @@ class BodianExtension
     final songSearch = path == '/api/search/music/list';
     final reported = _int(data?['total']);
     final total = songSearch && reported == rows.length ? null : reported;
+    if (authenticated &&
+        total != null &&
+        rows.length < limit &&
+        offset + rows.length < total) {
+      throw StateError('Incomplete Bodian personal library');
+    }
     var more =
         rows.isNotEmpty &&
         (total == null ? rows.length >= limit : next < total);
@@ -341,6 +296,10 @@ class BodianExtension
         next = nextOffset;
         more = hasMore;
       }
+    }
+    // A partial personal list must never be reported as complete to the host.
+    if (authenticated && more && next > 10000) {
+      throw StateError('Incomplete Bodian personal library');
     }
     return Page<T>(
       items,
@@ -389,8 +348,6 @@ class BodianExtension
     }
     final parent = query.parent;
     if (parent == null) {
-      if (query.text.trim().isEmpty)
-        return _daily<Track>(query, 'tracks', _dailyTracks);
       return (await searchPage(
         SearchPageRequest(query.text, limit: query.limit, cursor: query.cursor),
       )).tracks;
@@ -442,8 +399,7 @@ class BodianExtension
       );
     }
     final text = query.text.trim();
-    if (query.parent != null) return const Page<Artist>([]);
-    if (text.isEmpty) return _daily<Artist>(query, 'artists', _dailyArtists);
+    if (query.parent != null || text.isEmpty) return const Page<Artist>([]);
     return _page<Artist>(
       '/api/search/artist/list',
       text,
@@ -466,8 +422,6 @@ class BodianExtension
     }
     final parent = query.parent;
     if (parent == null) {
-      if (query.text.trim().isEmpty)
-        return _daily<Album>(query, 'albums', _dailyAlbums);
       final tracks = await queryTracks(query);
       final albums = <String, Album>{};
       for (final track in tracks.items) {
@@ -545,6 +499,9 @@ class BodianExtension
   Future<Page<Playlist>> queryPlaylists(CatalogQuery query) async {
     if (query.parent != null) return const Page<Playlist>([]);
     if (query.item?.scope == ResourceScope.account) return _myPlaylists(query);
+    if (query.item == null && query.text.trim().isEmpty) {
+      return const Page<Playlist>([]);
+    }
     if (_recommended.isEmpty) {
       final data = await _request('/api/service/finds/playlist');
       final groups = data?['lists'];
@@ -559,27 +516,74 @@ class BodianExtension
   }
 
   Future<Page<Playlist>> _myPlaylists(CatalogQuery query) async {
-    final lists = <String, Playlist>{};
+    final item = query.item;
+    if (item != null) {
+      String? cursor;
+      do {
+        final page = await _myPlaylists(
+          CatalogQuery(limit: 50, cursor: cursor),
+        );
+        for (final playlist in page.items) {
+          if (playlist.ref.id == item.id) return Page<Playlist>([playlist]);
+        }
+        cursor = page.nextCursor;
+      } while (cursor != null);
+      return const Page<Playlist>([]);
+    }
+    final text = query.text.trim().toLowerCase();
+    final key = jsonEncode(['personal-playlists', text, query.limit]);
+    final String? continuation = query.cursor;
+    if (continuation != null && continuation.startsWith('saved:')) {
+      final state = jsonDecode(continuation.substring(6));
+      if (state is! List || state.length != 2 || state[0] != key) {
+        throw const FormatException('Invalid personal playlist cursor');
+      }
+      final result = await _page<Playlist>(
+        _collected,
+        text,
+        query.limit,
+        state[1] as String?,
+        (row) {
+          final playlists = <String, Playlist>{};
+          _addPlaylists(playlists, [row], '4', true);
+          return playlists.values.firstOrNull;
+        },
+        authenticated: true,
+        field: 'playLists',
+      );
+      return Page<Playlist>(
+        result.items,
+        nextCursor: result.nextCursor == null
+            ? null
+            : 'saved:${jsonEncode([key, result.nextCursor])}',
+      );
+    }
+    final offset = _offset(key, continuation);
     final owned = await _request(
       '/api/service/playlist/userCreate',
       authenticated: true,
     );
+    final lists = <String, Playlist>{};
     _addPlaylists(lists, owned?['playLists'], '5', true);
-    for (var page = 1; page <= 100; page++) {
-      final saved = await _request(
-        _collected,
-        authenticated: true,
-        query: {'pn': '$page', 'rn': '100'},
+    final matches = lists.values
+        .where((item) => item.title.toLowerCase().contains(text))
+        .toList();
+    final next = offset + query.limit;
+    if (matches.length > offset) {
+      return Page<Playlist>(
+        matches.skip(offset).take(query.limit).toList(),
+        nextCursor: next < matches.length
+            ? jsonEncode([key, next])
+            : 'saved:${jsonEncode([key, null])}',
       );
-      final rows = saved?['playLists'];
-      _addPlaylists(lists, rows, '4', true);
-      final total = _int(saved?['total']);
-      if (rows is! List ||
-          rows.isEmpty ||
-          (total == null ? rows.length < 100 : page * 100 >= total))
-        break;
     }
-    return _playlistPage(query, lists, true);
+    return _myPlaylists(
+      CatalogQuery(
+        text: text,
+        limit: query.limit,
+        cursor: 'saved:${jsonEncode([key, null])}',
+      ),
+    );
   }
 
   @override

@@ -52,74 +52,46 @@ Future<void> main(List<String> args) async {
     final instance = await runtime.load(artifact, host);
     final search = SearchPageRequest('周杰伦', limit: 2);
     const home = CatalogQuery(text: '  ', limit: 2);
-    await _reject(() => instance.queryTracks(home));
+    for (final page in [
+      await instance.queryTracks(home),
+      await instance.queryAlbums(home),
+      await instance.queryArtists(home),
+      await instance.queryPlaylists(home),
+    ]) {
+      _expect(page.items.isEmpty && page.nextCursor == null, 'Empty catalog');
+    }
     await _reject(() => instance.searchMusicPage(search));
-    _expect(upstream.requests == 0, 'Search bypassed permission');
+    _expect(
+      upstream.requests == 0,
+      'Empty catalog or denied search made a request',
+    );
     host.network.grant(0);
-    final songs = await instance.queryTracks(home);
-    final releases = await instance.queryAlbums(home);
-    final performers = await instance.queryArtists(home);
-    for (final page in [songs, releases, performers]) {
-      _expect(page.items.length == 2, 'Missing default catalog items');
-      _expect(
-        page.items[0].ref.id != page.items[1].ref.id,
-        'Repeated default item',
-      );
-      _expect(
-        page.items.first.extra['artworkUrl'] != null,
-        'Missing default artwork',
-      );
-    }
-    final second = await instance.queryTracks(
-      CatalogQuery(limit: 2, cursor: songs.nextCursor!),
-    );
-    _expect(
-      !songs.items.any((s) => s.ref.id == second.items.first.ref.id),
-      'Default page repeated',
-    );
-    await _reject(
-      () => instance.queryAlbums(
-        CatalogQuery(limit: 2, cursor: songs.nextCursor),
-      ),
-    );
+    // The upstream playlist directory has no dedicated keyword search API.
+    // Exercise its keyword filter with the deterministic catalog fixture.
     if (!live) {
+      final lists = await instance.queryPlaylists(
+        const CatalogQuery(text: '推荐', limit: 1),
+      );
+      final list = lists.items.single;
       _expect(
-        upstream.requests == 1,
-        'Tabs should share one recommendation response',
+        list.ref.scope == ResourceScope.catalog &&
+            list.extra['artworkUrl'] != null,
+        'Public playlist',
+      );
+      final moreLists = await instance.queryPlaylists(
+        CatalogQuery(text: '推荐', limit: 1, cursor: lists.nextCursor!),
       );
       _expect(
-        releases.items.first.title == '叶惠美' &&
-            releases.items.last.ref.id == '82',
-        'Wrong albums',
+        moreLists.items.single.ref.id != list.ref.id,
+        'Playlist page repeated',
       );
-      _expect(
-        performers.items.first.title == '周杰伦' &&
-            performers.items.last.ref.id == '72',
-        'Wrong credits',
+      host.network.grant(5);
+      final contents = await instance.queryTracks(
+        CatalogQuery(parent: list.ref),
       );
-      _expect(
-        second.items.single.ref.id == '43' && second.nextCursor == null,
-        'Wrong last page',
-      );
+      host.network.revoke(5);
+      _expect(contents.items.isNotEmpty, 'Empty public playlist');
     }
-    final lists = await instance.queryPlaylists(const CatalogQuery(limit: 1));
-    final list = lists.items.single;
-    _expect(
-      list.ref.scope == ResourceScope.catalog &&
-          list.extra['artworkUrl'] != null,
-      'Public playlist',
-    );
-    final moreLists = await instance.queryPlaylists(
-      CatalogQuery(limit: 1, cursor: lists.nextCursor!),
-    );
-    _expect(
-      moreLists.items.single.ref.id != list.ref.id,
-      'Playlist page repeated',
-    );
-    host.network.grant(5);
-    final contents = await instance.queryTracks(CatalogQuery(parent: list.ref));
-    host.network.revoke(5);
-    _expect(contents.items.isNotEmpty, 'Empty recommended playlist');
     final page = (await instance.searchMusicPage(search)).tracks;
     final matchingAlbums = await instance.queryAlbums(
       const CatalogQuery(text: '周杰伦', limit: 2),
@@ -130,11 +102,19 @@ Future<void> main(List<String> args) async {
         matchingAlbums.items.single.ref.id == '81',
         'Repeated album in search results',
       );
-    final restoredDaily = await instance.queryTracks(home);
-    _expect(
-      restoredDaily.items.first.ref.id == songs.items.first.ref.id,
-      'Clearing search lost recommendations',
-    );
+    final beforeClear = upstream.requests;
+    for (final page in [
+      await instance.queryTracks(home),
+      await instance.queryAlbums(home),
+      await instance.queryArtists(home),
+      await instance.queryPlaylists(home),
+    ]) {
+      _expect(
+        page.items.isEmpty && page.nextCursor == null,
+        'Clearing search must empty the catalog',
+      );
+    }
+    _expect(upstream.requests == beforeClear, 'Clearing search made a request');
     _expect(page.items.length == 2, 'Expected two search results');
     final artwork = page.items.first.extra['artworkUrl'] as String;
     _expect(
@@ -332,20 +312,45 @@ Future<void> main(List<String> args) async {
         )).items.isNotEmpty,
         'Cannot open saved album',
       );
+      final beforePlaylists = upstream.personalPaths.length;
       final created = await favorites(MusicResourceKind.playlist);
+      _expect(
+        upstream.personalPaths.skip(beforePlaylists).join(',') ==
+            '/api/service/playlist/userCreate',
+        'First page fetched all saved playlists',
+      );
       final mine = created.items.single;
       _expect(
         mine.ref.scope == ResourceScope.account &&
             (mine as Playlist).title == '自建歌单',
         'Missing created playlist',
       );
+      final beforeSaved = upstream.personalPaths.length;
       final collected = await favorites(
         MusicResourceKind.playlist,
         cursor: created.nextCursor!,
       );
       _expect(
-        collected.items.single.ref.id == '4-82' && collected.nextCursor == null,
+        collected.items.single.ref.id == '4-82' && collected.nextCursor != null,
         'Mixed playlist and album',
+      );
+      _expect(
+        upstream.personalPaths.skip(beforeSaved).join(',') ==
+            '/api/service/collect/4/list',
+        'Saved page fetched owned playlists again',
+      );
+      final tail = await favorites(
+        MusicResourceKind.playlist,
+        cursor: collected.nextCursor,
+      );
+      _expect(
+        tail.items.isEmpty && tail.nextCursor == null,
+        'Filtered album page must finish the playlist traversal',
+      );
+      final exact = await instance.queryPlaylists(CatalogQuery(item: mine.ref));
+      _expect(
+        exact.items.single.ref.id == mine.ref.id,
+        'Exact private playlist',
       );
       _expect(
         (await instance.queryTracks(
@@ -363,6 +368,8 @@ Future<void> main(List<String> args) async {
         );
       }
       upstream.collection = {'total': 1};
+      await _reject(() => favorites(MusicResourceKind.album));
+      upstream.collection = {'total': 2, 'playLists': []};
       await _reject(() => favorites(MusicResourceKind.album));
       _expect((await instance.currentUser()).id == '41', 'Wrong profile');
       await account.signOut();
@@ -412,6 +419,7 @@ Future<ExtensionArtifact> _fixtureArtifact() async {
 
 class _Bodian {
   int requests = 0, qrStatus = 1;
+  final personalPaths = <String>[];
   bool confirmed = false, preview = true;
   Object? collection;
   static const _song = {
@@ -434,6 +442,7 @@ class _Bodian {
     void Function() recheck,
   ) async {
     recheck();
+    personalPaths.add(uri.path);
     final query = uri.queryParameters;
     _expect(
       method == 'GET' &&
@@ -535,30 +544,6 @@ class _Bodian {
         return _ok({
           'list': [_song],
           'total': 1,
-        });
-      case '/api/service/home/aiPlaylistDetail':
-        _expect(query['index'] == '0', 'Wrong recommendation list');
-        const credit = {
-          'id': 71,
-          'name': '周杰伦',
-          'pic': 'https://image.example.org/artist/71',
-        };
-        return _ok({
-          'musicList': [
-            {
-              ..._song,
-              'artists': [credit],
-            },
-            {
-              ..._song,
-              'id': 42,
-              'artists': [
-                credit,
-                {'id': 72, 'name': '合唱歌手'},
-              ],
-            },
-            {..._song, 'id': 43, 'albumId': 82, 'album': '七里香', 'artistId': 71},
-          ],
         });
       case '/api/search/music/list':
         _expect(query['keyword'] == '周杰伦', 'Keyword encoding');

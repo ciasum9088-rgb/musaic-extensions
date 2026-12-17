@@ -3,7 +3,7 @@ import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 const config = ExtensionConfig(
   id: 'bodian',
   name: '波点音乐',
-  version: '1.1.6',
+  version: '1.1.7',
   author: 'Musaic Extensions',
   icon: 'icon.png',
   entrypoint: 'BodianExtension',
@@ -33,7 +33,6 @@ const config = ExtensionConfig(
         '/api/search/music/list',
         '/api/search/artist/list',
         '/api/service/music/info',
-        '/api/service/home/aiPlaylistDetail',
         '/api/service/finds/playlist',
         '/api/service/artist/**',
         '/api/service/album/**',
