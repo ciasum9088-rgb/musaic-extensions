@@ -14,6 +14,7 @@ const config = ExtensionConfig(
     MusicCapability.tracks,
     MusicCapability.artists,
     MusicCapability.lyrics,
+    MusicCapability.offlineLyrics,
   ],
   permissions: [
     NetworkPermission(

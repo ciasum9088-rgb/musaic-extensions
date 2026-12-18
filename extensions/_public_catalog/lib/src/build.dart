@@ -80,6 +80,7 @@ const config = ExtensionConfig(
     MusicCapability.artists,
     ${spec.supportsAlbums ? 'MusicCapability.albums,' : ''}
     MusicCapability.lyrics,
+    MusicCapability.offlineLyrics,
     ${media.isEmpty ? '' : 'MusicCapability.playback,'}
   ],
   permissions: [

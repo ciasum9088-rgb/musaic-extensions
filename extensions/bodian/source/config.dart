@@ -15,6 +15,7 @@ const config = ExtensionConfig(
     MusicCapability.albums,
     MusicCapability.artists,
     MusicCapability.lyrics,
+    MusicCapability.offlineLyrics,
     MusicCapability.playback, // Playback capability.
   ],
   permissions: [

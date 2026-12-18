@@ -27,6 +27,7 @@ const config = ExtensionConfig(
     MusicCapability.playlists,
     MusicCapability.artists,
     MusicCapability.lyrics,
+    MusicCapability.offlineLyrics,
     MusicCapability.playback,
     MusicCapability.authentication,
     MusicCapability.protocolDevice,
