@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:musaic_bodian/lyrics_text.dart';
 import 'package:musaic_bodian/protocol.dart';
@@ -33,19 +32,7 @@ class BodianExtension
   @override
   Future<void> initialize(ExtensionContext context) async {
     _context = context;
-    if (await context.isSignedIn()) {
-      final previous = await context.accountStorage.read('device');
-      if (previous is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(previous)) {
-        _device = previous;
-        return;
-      }
-    }
-    final random = math.Random();
-    final device = StringBuffer();
-    for (var i = 0; i < 16; i++) {
-      device.write(random.nextInt(256).toRadixString(16).padLeft(2, '0'));
-    }
-    _device = device.toString();
+    _device = await context.protocolDevice();
   }
 
   @override
@@ -814,21 +801,10 @@ class BodianExtension
   Future<ExtensionUser> currentUser() async {
     if (!await _context.isSignedIn()) throw StateError('Sign in first');
     final profile = _profile;
-    if (profile != null) {
-      await _context.accountStorage.write('device', _device);
-      await _context.accountStorage.write('profile', profile.toWire());
-      _profile = null;
-      return profile;
-    }
-    final saved = await _context.accountStorage.read('profile');
-    if (saved is! Map) throw StateError('Bodian profile unavailable');
-    return ExtensionUser(
-      saved['id'] as String,
-      saved['name'] as String,
-      avatarUrl: _artwork(saved['avatarUrl']),
-    );
+    if (profile == null) throw StateError('Bodian profile unavailable');
+    _profile = null;
+    return profile;
   }
-
 
   @override
   Future<Page<CatalogItem>> queryFavorites(

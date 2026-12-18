@@ -25,7 +25,6 @@ Future<void> stageDirectSources(Directory source, Directory output) async {
       throw StateError('Missing Bodian helper: $helper');
     }
     entry = entry.replaceFirst(directive, '');
-    // Keep the entrypoint's dart:math alias for the lyrics helper.
     final code = await File.fromUri(uri).readAsString();
     parts.add(
       code
@@ -36,5 +35,10 @@ Future<void> stageDirectSources(Directory source, Directory output) async {
   }
   await File.fromUri(
     output.uri.resolve('extension.dart'),
-  ).writeAsString([entry.trim(), ...parts, ''].join('\n\n'));
+  ).writeAsString([
+    "import 'dart:math' as math;",
+    entry.trim(),
+    ...parts,
+    '',
+  ].join('\n\n'));
 }

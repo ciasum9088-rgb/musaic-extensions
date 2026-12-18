@@ -79,6 +79,7 @@ Future<void> main(List<String> args) async {
     artifact.config.account!,
     store,
     service.browser,
+    publisher: artifact.publisher!,
     transport: service.send,
   );
   var guestCalls = 0;

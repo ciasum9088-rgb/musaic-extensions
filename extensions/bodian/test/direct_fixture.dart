@@ -8,7 +8,6 @@ import 'package:musaic_bodian/protocol.dart';
 import 'package:musaic_bodian_extension/direct_sources.dart';
 import 'package:musaic_extension_compiler/musaic_extension_compiler.dart';
 import 'package:musaic_extension_runtime/musaic_extension_runtime.dart';
-import 'package:musaic_extension_runtime/file_music_source_storage.dart';
 import 'package:musaic_extension_runtime_flutter_eval/musaic_extension_runtime_flutter_eval.dart';
 import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 
@@ -24,16 +23,15 @@ Future<void> main(List<String> args) async {
     artifact.config.account!,
     sessions,
     (_, _) => throw StateError('Unexpected browser login'),
+    publisher: artifact.publisher!,
   );
   final upstream = _Bodian();
-  final folder = await Directory.systemTemp.createTemp('bodian_profile_');
   final host = ExtensionHost(
     artifact,
     account: account,
     logger: (_, _) {},
     requestTransport: live ? null : upstream.request,
     accountTransport: live ? null : upstream.personal,
-    openStorage: (scope) => FileMusicSourceStorage(() async => folder, scope),
     transport: live
         ? null
         : (_, uri, recheck) async {
@@ -262,16 +260,20 @@ Future<void> main(List<String> args) async {
         artifact.config.account!,
         _Sessions()..values.addAll(sessions.values),
         (_, _) => throw StateError('Unexpected browser login'),
+        publisher: artifact.publisher!,
       );
       final details = ExtensionHost(
         artifact,
         account: reopened,
         logger: (_, _) {},
-        openStorage: host.openStorage,
       );
       try {
         final fresh = await runtime.load(artifact, details);
-        final user = await fresh.currentUser();
+        final user = reopened.savedUser!;
+        _expect(
+          await details.call('protocolDevice', '') == await host.call('protocolDevice', ''),
+          'Protocol device changed after reopening',
+        );
         _expect(
           user.id == '41' &&
               user.name == 'Fixture' &&
@@ -397,11 +399,11 @@ Future<void> main(List<String> args) async {
       await _reject(() => favorites(MusicResourceKind.album));
       upstream.collection = {'total': 2, 'playLists': []};
       await _reject(() => favorites(MusicResourceKind.album));
-      _expect((await instance.currentUser()).id == '41', 'Wrong profile');
+      _expect(account.savedUser?.id == '41', 'Wrong profile');
       await account.signOut();
       await _reject(() => instance.queryTracks(CatalogQuery(parent: mine.ref)));
       await _reject(() => favorites(MusicResourceKind.track));
-      await _reject(instance.currentUser);
+      _expect(account.savedUser == null, 'Stale profile after logout');
       _expect(sessions.values.isEmpty, 'Credentials remain after sign-out');
       final expires = ExtensionQrLogin(instance, account);
       await expires.start();
@@ -415,7 +417,6 @@ Future<void> main(List<String> args) async {
   } finally {
     await runtime.dispose();
     host.close();
-    await folder.delete(recursive: true);
   }
 }
 
