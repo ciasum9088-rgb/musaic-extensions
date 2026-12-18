@@ -1,6 +1,7 @@
 import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 
 const config = ExtensionConfig(
+  apiVersion: 2,
   id: 'bodian',
   name: '波点音乐',
   version: '1.1.9',
@@ -29,6 +30,13 @@ const config = ExtensionConfig(
     MusicCapability.playback,
     MusicCapability.authentication,
     MusicCapability.favorites,
+    MusicCapability.favoriteTracks,
+    MusicCapability.favoriteAlbums,
+    MusicCapability.favoritePlaylists,
+    MusicCapability.editFavoriteTracks,
+    MusicCapability.canvasFavoriteTracks,
+    MusicCapability.canvasFavoriteAlbums,
+    MusicCapability.canvasFavoritePlaylists,
   ],
   permissions: [
     NetworkPermission(

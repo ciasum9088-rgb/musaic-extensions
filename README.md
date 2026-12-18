@@ -20,7 +20,7 @@
 
 ## Windows 打包与安装
 
-同级检出 `musaic` 和 `musaic-extensions`，使用 Musaic 指定的 Dart 和 Flutter 版本（`../musaic/mise.toml`）。先在 `musaic/musaic_extension` 目录执行 `dart pub get`，再回到 `musaic-extensions` 根目录执行以下 PowerShell 命令。脚本调用同级 Lab 的 V1 源码打包器并逐个验签，输出到 `dist/`。
+同级检出 `musaic` 和 `musaic-extensions`，使用 Musaic 指定的 Dart 和 Flutter 版本（`../musaic/mise.toml`）。先在 `musaic/musaic_extension` 目录执行 `dart pub get`，再回到 `musaic-extensions` 根目录执行以下 PowerShell 命令。脚本调用同级 Lab 的 V2 源码打包器并逐个验签，输出到 `dist/`。
 
 ```powershell
 .\tool\build_windows.ps1

@@ -1,6 +1,7 @@
 import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 
 const config = ExtensionConfig(
+  apiVersion: 2,
   id: 'qishui',
   name: '汽水音乐',
   version: '1.2.0',

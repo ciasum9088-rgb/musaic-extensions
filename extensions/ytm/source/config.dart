@@ -1,6 +1,7 @@
 import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 
 const config = ExtensionConfig(
+  apiVersion: 2,
   id: 'ytm',
   name: 'YouTube Music',
   version: '1.2.0',

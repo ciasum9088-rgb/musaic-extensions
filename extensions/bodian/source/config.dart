@@ -1,6 +1,7 @@
 import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 
 const config = ExtensionConfig(
+  apiVersion: 2,
   id: 'bodian',
   name: '波点音乐',
   version: '1.0.0',

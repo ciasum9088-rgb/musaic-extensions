@@ -290,7 +290,7 @@ Future<void> main(List<String> args) async {
     );
     _expect(exactCover.items.single.url == cover.url, 'Exact artwork');
 
-    final support = await instance.favoriteSupport();
+    final support = instance.config.capabilities.favoriteKinds;
     _expect(
       support.length == 3 &&
           support.every((kind) => kind.showOnCanvas && kind.canWrite),

@@ -829,24 +829,6 @@ class BodianExtension
     );
   }
 
-  @override
-  Future<List<FavoriteSupport>> favoriteSupport() async => [
-    const FavoriteSupport(
-      MusicResourceKind.track,
-      canWrite: true,
-      showOnCanvas: true,
-    ),
-    const FavoriteSupport(
-      MusicResourceKind.album,
-      canWrite: false,
-      showOnCanvas: true,
-    ),
-    const FavoriteSupport(
-      MusicResourceKind.playlist,
-      canWrite: false,
-      showOnCanvas: true,
-    ),
-  ];
 
   @override
   Future<Page<CatalogItem>> queryFavorites(

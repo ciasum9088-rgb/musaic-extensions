@@ -154,12 +154,6 @@ class SpotifyExtension
     ]);
   }
 
-  @override
-  Future<List<FavoriteSupport>> favoriteSupport() async => const [
-    FavoriteSupport(MusicResourceKind.track, showOnCanvas: true),
-    FavoriteSupport(MusicResourceKind.album, showOnCanvas: true),
-    FavoriteSupport(MusicResourceKind.playlist, showOnCanvas: true),
-  ];
 
   @override
   Future<Page<CatalogItem>> queryFavorites(

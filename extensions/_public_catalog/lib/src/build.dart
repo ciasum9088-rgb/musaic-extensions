@@ -66,6 +66,7 @@ Future<void> stageCatalog(
 import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 
 const config = ExtensionConfig(
+  apiVersion: 2,
   id: ${_literal(spec.id)},
   name: ${_literal(spec.name)},
   version: ${_literal(spec.version)},
@@ -175,7 +176,7 @@ ${media.map((url) => "    NetworkPermission(origin: ${_literal(url)}, methods: [
   ).writeAsString(source);
 }
 
-// V1 only signs one file. Inline the selected adapter and its pure helpers.
+// V2 only signs one file. Inline the selected adapter and its pure helpers.
 // The Lab still validates all remaining imports before signing.
 final _helper = RegExp(
   r"^import '(package:musaic_public_catalog/[a-z_0-9]+\.dart|qrc\.dart|\.\./\.\./bodian/lib/md5\.dart)';\r?$",

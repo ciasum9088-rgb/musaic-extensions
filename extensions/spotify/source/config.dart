@@ -1,6 +1,7 @@
 import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 
 const config = ExtensionConfig(
+  apiVersion: 2,
   id: 'spotify',
   name: 'Spotify',
   version: '1.3.1',
@@ -17,6 +18,15 @@ const config = ExtensionConfig(
     MusicCapability.playlists,
     MusicCapability.artwork,
     MusicCapability.favorites,
+    MusicCapability.favoriteTracks,
+    MusicCapability.favoriteAlbums,
+    MusicCapability.favoritePlaylists,
+    MusicCapability.editFavoriteTracks,
+    MusicCapability.editFavoriteAlbums,
+    MusicCapability.editFavoritePlaylists,
+    MusicCapability.canvasFavoriteTracks,
+    MusicCapability.canvasFavoriteAlbums,
+    MusicCapability.canvasFavoritePlaylists,
   ],
   permissions: [
     NetworkPermission(

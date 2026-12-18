@@ -282,7 +282,7 @@ Future<void> main(List<String> args) async {
       } finally {
         details.close();
       }
-      final support = await instance.favoriteSupport();
+      final support = instance.config.capabilities.favoriteKinds;
       _expect(
         support.length == 3 &&
             support.every(
