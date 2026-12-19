@@ -7,11 +7,32 @@ const _origin = 'https://music.youtube.com';
 const _column = 'musicResponsiveListItemFlexColumnRenderer';
 const _row = 'musicResponsiveListItemRenderer';
 
+// Keep rotating query credentials out of the persisted cover identity.
+Object? _cover(ResourceId owner, Object? url) {
+  if (url is! String || owner.scope != ResourceScope.catalog) return url;
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.scheme != 'https' || uri.path.length < 2) return url;
+  final version = base64Url.encode(utf8.encode(uri.path)).replaceAll('=', '');
+  if (version.length > 256) return url;
+  return ArtworkReference(
+    ResourceId(
+      owner.sourceId,
+      MusicResourceKind.artwork,
+      '${owner.kind.name}:${owner.id}',
+      scope: ResourceScope.catalog,
+    ),
+    url,
+    version: version,
+    rendition: 'primary',
+  ).toWire();
+}
+
 class YouTubeMusicExtension
     implements
         MusicSourceExtension,
         PagedSearchCapability,
         TracksCapability,
+        ArtworkCapability,
         ArtistsCapability,
         AlbumsCapability,
         LyricsCapability {
@@ -101,6 +122,45 @@ class YouTubeMusicExtension
         _tracks,
       ),
     );
+  }
+
+  @override
+  Future<Page<ArtworkReference>> queryArtwork(CatalogQuery query) async {
+    const empty = Page<ArtworkReference>([]);
+    final item = query.item;
+    if (item == null ||
+        item.scope != ResourceScope.catalog ||
+        item.sourceId != _source ||
+        item.kind != MusicResourceKind.artwork ||
+        query.artworkRendition != 'primary' ||
+        query.artworkVersion == null)
+      return empty;
+    final parts = item.id.split(':');
+    if (parts.length != 2 || parts.last.isEmpty) return empty;
+    CatalogQuery exact(MusicResourceKind kind) => CatalogQuery(
+      item: ResourceId(_source, kind, parts.last, scope: ResourceScope.catalog),
+    );
+    final List<MusicEntity> rows;
+    if (parts.first == 'track') {
+      rows = (await queryTracks(exact(MusicResourceKind.track))).items;
+    } else if (parts.first == 'artist') {
+      rows = (await queryArtists(exact(MusicResourceKind.artist))).items;
+    } else if (parts.first == 'album') {
+      rows = (await queryAlbums(exact(MusicResourceKind.album))).items;
+    } else {
+      return empty;
+    }
+    for (final row in rows) {
+      if (row.ref.id != parts.last) continue;
+      final data = row.extra['artwork'];
+      if (data is! Map) return empty;
+      final cover = ArtworkReference.fromWire(item.sourceId, data);
+      if (cover.ref.id == item.id &&
+          cover.version == query.artworkVersion &&
+          cover.rendition == query.artworkRendition)
+        return Page<ArtworkReference>([cover]);
+    }
+    return empty;
   }
 
   @override
@@ -445,16 +505,19 @@ Track _track(
   String? album,
   Object? row,
   int? seconds,
-) => Track(
-  _ref(MusicResourceKind.track, id),
-  title,
-  album: album == null ? null : _ref(MusicResourceKind.album, album),
-  extra: {
-    'artist': artist,
-    'artworkUrl': _artwork(row),
-    if (seconds != null) 'durationMs': seconds * 1000,
-  },
-);
+) {
+  final ref = _ref(MusicResourceKind.track, id);
+  return Track(
+    ref,
+    title,
+    album: album == null ? null : _ref(MusicResourceKind.album, album),
+    extra: {
+      'artist': artist,
+      'artwork': _cover(ref, _artwork(row)),
+      if (seconds != null) 'durationMs': seconds * 1000,
+    },
+  );
+}
 
 List<Track> _tracks(Object? data) {
   final rows = <String, Track>{};
@@ -534,14 +597,11 @@ Artist? _artistRow(Object? row, {bool allowChannel = false}) {
         );
 }
 
-Artist? _artist(String id, String? title, Object? row) =>
-    title == null || !_validId(id, MusicResourceKind.artist)
-    ? null
-    : Artist(
-        _ref(MusicResourceKind.artist, id),
-        title,
-        extra: {'artworkUrl': _artwork(row)},
-      );
+Artist? _artist(String id, String? title, Object? row) {
+  if (title == null || !_validId(id, MusicResourceKind.artist)) return null;
+  final ref = _ref(MusicResourceKind.artist, id);
+  return Artist(ref, title, extra: {'artwork': _cover(ref, _artwork(row))});
+}
 
 List<Album> _albums(Object? data) {
   final rows = <String, Album>{};
@@ -560,11 +620,12 @@ List<Album> _albums(Object? data) {
 
 Album? _album(String id, String? title, Object? row) {
   if (title == null || !_validId(id, MusicResourceKind.album)) return null;
+  final ref = _ref(MusicResourceKind.album, id);
   return Album(
-    _ref(MusicResourceKind.album, id),
+    ref,
     title,
     extra: {
-      'artworkUrl': _artwork(row),
+      'artwork': _cover(ref, _artwork(row)),
       'artist': _credit(_get(row, 'subtitle') ?? _columnText(row, 1)),
     },
   );

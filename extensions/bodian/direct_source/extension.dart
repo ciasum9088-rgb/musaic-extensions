@@ -5,11 +5,32 @@ import 'package:musaic_bodian/protocol.dart';
 import 'package:musaic_bodian_extension/md5.dart';
 import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 
+// Keep rotating query credentials out of the persisted cover identity.
+Object? _cover(ResourceId owner, Object? url) {
+  if (url is! String || owner.scope != ResourceScope.catalog) return url;
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.scheme != 'https' || uri.path.length < 2) return url;
+  final version = base64Url.encode(utf8.encode(uri.path)).replaceAll('=', '');
+  if (version.length > 256) return url;
+  return ArtworkReference(
+    ResourceId(
+      owner.sourceId,
+      MusicResourceKind.artwork,
+      '${owner.kind.name}:${owner.id}',
+      scope: ResourceScope.catalog,
+    ),
+    url,
+    version: version,
+    rendition: 'primary',
+  ).toWire();
+}
+
 class BodianExtension
     implements
         MusicSourceExtension,
         PagedSearchCapability,
         TracksCapability,
+        ArtworkCapability,
         AlbumsCapability,
         PlaylistsCapability,
         ArtistsCapability,
@@ -164,7 +185,7 @@ class BodianExtension
                 duration <= 9007199254
             ? (duration * 1000).round()
             : null,
-        'artworkUrl': _artwork(row['albumPic']),
+        'artwork': _cover(ref, _artwork(row['albumPic'])),
       },
     );
   }
@@ -173,7 +194,11 @@ class BodianExtension
     final ref = _ref(MusicResourceKind.artist, row['artistId'] ?? row['id']);
     final title = bodianString(row['name']);
     if (ref == null || title == null) return null;
-    return Artist(ref, title, extra: {'artworkUrl': _artwork(row['pic'])});
+    return Artist(
+      ref,
+      title,
+      extra: {'artwork': _cover(ref, _artwork(row['pic']))},
+    );
   }
 
   Album? _album(Map row) {
@@ -186,7 +211,7 @@ class BodianExtension
       extra: {
         'artist': _credits(row) ?? bodianString(row['creatorName']),
         'trackCount': _int(row['musicCount'] ?? row['musicCnt']),
-        'artworkUrl': _artwork(row['pic']),
+        'artwork': _cover(ref, _artwork(row['pic'])),
       },
     );
   }
@@ -200,7 +225,7 @@ class BodianExtension
       title,
       extra: {
         'artist': track.extra['artist'],
-        'artworkUrl': track.extra['artworkUrl'],
+        'artwork': track.extra['artwork'],
       },
     );
   }
@@ -377,6 +402,52 @@ class BodianExtension
   }
 
   @override
+  Future<Page<ArtworkReference>> queryArtwork(CatalogQuery query) async {
+    const empty = Page<ArtworkReference>([]);
+    final item = query.item;
+    if (item == null ||
+        item.scope != ResourceScope.catalog ||
+        item.sourceId != 'bodian' ||
+        item.kind != MusicResourceKind.artwork ||
+        query.artworkRendition != 'primary' ||
+        query.artworkVersion == null)
+      return empty;
+    final parts = item.id.split(':');
+    if (parts.length != 2 || parts.last.isEmpty) return empty;
+    CatalogQuery exact(MusicResourceKind kind) => CatalogQuery(
+      item: ResourceId(
+        'bodian',
+        kind,
+        parts.last,
+        scope: ResourceScope.catalog,
+      ),
+    );
+    final List<MusicEntity> rows;
+    if (parts.first == 'track') {
+      rows = (await queryTracks(exact(MusicResourceKind.track))).items;
+    } else if (parts.first == 'artist') {
+      rows = (await queryArtists(exact(MusicResourceKind.artist))).items;
+    } else if (parts.first == 'album') {
+      rows = (await queryAlbums(exact(MusicResourceKind.album))).items;
+    } else if (parts.first == 'playlist') {
+      rows = (await _fetchRecommended()).values.toList();
+    } else {
+      return empty;
+    }
+    for (final row in rows) {
+      if (row.ref.id != parts.last) continue;
+      final data = row.extra['artwork'];
+      if (data is! Map) return empty;
+      final cover = ArtworkReference.fromWire(item.sourceId, data);
+      if (cover.ref.id == item.id &&
+          cover.version == query.artworkVersion &&
+          cover.rendition == query.artworkRendition)
+        return Page<ArtworkReference>([cover]);
+    }
+    return empty;
+  }
+
+  @override
   Future<Page<Track>> queryTracks(CatalogQuery query) async {
     final item = query.item;
     if (item != null) {
@@ -502,18 +573,19 @@ class BodianExtension
       final name = bodianString(row['name']);
       if (id == null || name == null) continue;
       final key = '$source-${id.id}';
+      final ref = ResourceId(
+        'bodian',
+        MusicResourceKind.playlist,
+        key,
+        scope: personal ? ResourceScope.account : ResourceScope.catalog,
+      );
       lists[key] = Playlist(
-        ResourceId(
-          'bodian',
-          MusicResourceKind.playlist,
-          key,
-          scope: personal ? ResourceScope.account : ResourceScope.catalog,
-        ),
+        ref,
         name,
         extra: {
           'artist': bodianString(row['creatorName']),
           'trackCount': _int(row['musicCount'] ?? row['musicCnt']),
-          'artworkUrl': _artwork(row['pic']),
+          'artwork': _cover(ref, _artwork(row['pic'])),
         },
       );
     }
@@ -545,17 +617,19 @@ class BodianExtension
   Future<Page<Playlist>> queryPlaylists(CatalogQuery query) async {
     if (query.parent != null) return const Page<Playlist>([]);
     if (query.item?.scope == ResourceScope.account) return _myPlaylists(query);
-    if (_recommended.isEmpty) {
-      final data = await _request('/api/service/finds/playlist');
-      final groups = data?['lists'];
-      if (groups is! List)
-        throw const FormatException('Missing playlist groups');
-      for (final group in groups) {
-        if (group is Map)
-          _addPlaylists(_recommended, group['playLists'], '4', false);
-      }
-    }
+    if (_recommended.isEmpty) _recommended.addAll(await _fetchRecommended());
     return _playlistPage(query, _recommended, false);
+  }
+
+  Future<Map<String, Playlist>> _fetchRecommended() async {
+    final lists = <String, Playlist>{};
+    final data = await _request('/api/service/finds/playlist');
+    final groups = data?['lists'];
+    if (groups is! List) throw const FormatException('Missing playlist groups');
+    for (final group in groups) {
+      if (group is Map) _addPlaylists(lists, group['playLists'], '4', false);
+    }
+    return lists;
   }
 
   Future<Page<Playlist>> _myPlaylists(CatalogQuery query) async {

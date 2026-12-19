@@ -156,9 +156,17 @@ Future<void> main(List<String> args) async {
     final guest = (await instance.searchMusicPage(
       publicLink,
     )).tracks.items.single;
+    final guestCover = ArtworkReference.fromWire(
+      'spotify',
+      guest.extra['artwork'],
+    );
     _expect(
       guest.title == 'Public track' &&
-          guest.extra['artworkUrl'] == _artworkUrl &&
+          guestCover.url == _artworkUrl &&
+          guestCover.version == 'sample' &&
+          guestCover.rendition == 'primary' &&
+          guestCover.ref.scope == ResourceScope.catalog &&
+          guestCover.ref.id == 'track:$_trackId' &&
           guest.ref.scope == ResourceScope.catalog,
       'Guest track',
     );
@@ -167,6 +175,23 @@ Future<void> main(List<String> args) async {
       links.items.single.url == _artworkUrl && guestCalls == 2,
       'Guest thumbnail',
     );
+    final renewed = await instance.queryArtwork(
+      CatalogQuery(
+        item: guestCover.ref,
+        artworkVersion: guestCover.version,
+        artworkRendition: guestCover.rendition,
+        limit: 1,
+      ),
+    );
+    _expect(renewed.items.single.version == guestCover.version, 'Renew cover');
+    final stale = await instance.queryArtwork(
+      CatalogQuery(
+        item: guestCover.ref,
+        artworkVersion: 'old',
+        artworkRendition: guestCover.rendition,
+      ),
+    );
+    _expect(stale.items.isEmpty, 'Reject changed artwork');
     host.network.revoke(6);
     if (tokenLogin) {
       await account.signInWithToken('new-access');
@@ -291,6 +316,23 @@ Future<void> main(List<String> args) async {
     );
     _expect(exactCover.items.single.url == cover.url, 'Exact artwork');
 
+    final privateCover = await instance.queryArtwork(
+      const CatalogQuery(
+        item: ResourceId(
+          'spotify',
+          MusicResourceKind.artwork,
+          'playlist:$_playlistId',
+          scope: ResourceScope.catalog,
+        ),
+        artworkVersion: 'sample',
+        artworkRendition: 'primary',
+      ),
+    );
+    _expect(
+      privateCover.items.isEmpty,
+      'Keep personal playlist covers private',
+    );
+
     final support = instance.config.capabilities.favoriteKinds;
     _expect(
       support.length == 3 &&
@@ -303,7 +345,7 @@ Future<void> main(List<String> args) async {
     );
     _expect(
       lists.items.single.ref.id == _playlistId &&
-          (lists.items.single as Playlist).extra['artworkUrl'] == _artworkUrl,
+          (lists.items.single as Playlist).extra['artwork'] == _artworkUrl,
       'Saved playlists',
     );
     _expect(await instance.isFavorite(playlist.ref), 'Saved playlist');

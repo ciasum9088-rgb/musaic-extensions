@@ -5,11 +5,32 @@ import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 const _origin = 'https://bodian.example.org';
 const _mediaOrigins = <String>[];
 
+// Keep rotating query credentials out of the persisted cover identity.
+Object? _cover(ResourceId owner, Object? url) {
+  if (url is! String || owner.scope != ResourceScope.catalog) return url;
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.scheme != 'https' || uri.path.length < 2) return url;
+  final version = base64Url.encode(utf8.encode(uri.path)).replaceAll('=', '');
+  if (version.length > 256) return url;
+  return ArtworkReference(
+    ResourceId(
+      owner.sourceId,
+      MusicResourceKind.artwork,
+      '${owner.kind.name}:${owner.id}',
+      scope: ResourceScope.catalog,
+    ),
+    url,
+    version: version,
+    rendition: 'primary',
+  ).toWire();
+}
+
 class BodianExtension
     implements
         MusicSourceExtension,
         PagedSearchCapability,
         TracksCapability,
+        ArtworkCapability,
         AlbumsCapability,
         ArtistsCapability,
         LyricsCapability,
@@ -64,29 +85,39 @@ class BodianExtension
 
   Track _track(Map row) {
     final album = row['albumId'];
+    final ref = _ref(MusicResourceKind.track, row['id'] as String);
     return Track(
-      _ref(MusicResourceKind.track, row['id'] as String),
+      ref,
       row['title'] as String,
       album: album is String ? _ref(MusicResourceKind.album, album) : null,
       extra: {
         'artist': row['artist'],
         'durationMs': row['durationMs'],
-        'artworkUrl': row['artworkUrl'],
+        'artwork': _cover(ref, row['artworkUrl']),
       },
     );
   }
 
-  Artist _artist(Map row) => Artist(
-    _ref(MusicResourceKind.artist, row['id'] as String),
-    row['title'] as String,
-    extra: {'artworkUrl': row['artworkUrl']},
-  );
+  Artist _artist(Map row) {
+    final ref = _ref(MusicResourceKind.artist, row['id'] as String);
+    return Artist(
+      ref,
+      row['title'] as String,
+      extra: {'artwork': _cover(ref, row['artworkUrl'])},
+    );
+  }
 
-  Album _album(Map row) => Album(
-    _ref(MusicResourceKind.album, row['id'] as String),
-    row['title'] as String,
-    extra: {'artist': row['artist'], 'artworkUrl': row['artworkUrl']},
-  );
+  Album _album(Map row) {
+    final ref = _ref(MusicResourceKind.album, row['id'] as String);
+    return Album(
+      ref,
+      row['title'] as String,
+      extra: {
+        'artist': row['artist'],
+        'artwork': _cover(ref, row['artworkUrl']),
+      },
+    );
+  }
 
   Future<Page<T>> _page<T>(
     String path,
@@ -149,6 +180,50 @@ class BodianExtension
         _track,
       ),
     );
+  }
+
+  @override
+  Future<Page<ArtworkReference>> queryArtwork(CatalogQuery query) async {
+    const empty = Page<ArtworkReference>([]);
+    final item = query.item;
+    if (item == null ||
+        item.scope != ResourceScope.catalog ||
+        item.sourceId != 'bodian' ||
+        item.kind != MusicResourceKind.artwork ||
+        query.artworkRendition != 'primary' ||
+        query.artworkVersion == null)
+      return empty;
+    final parts = item.id.split(':');
+    if (parts.length != 2 || parts.last.isEmpty) return empty;
+    CatalogQuery exact(MusicResourceKind kind) => CatalogQuery(
+      item: ResourceId(
+        'bodian',
+        kind,
+        parts.last,
+        scope: ResourceScope.catalog,
+      ),
+    );
+    final List<MusicEntity> rows;
+    if (parts.first == 'track') {
+      rows = (await queryTracks(exact(MusicResourceKind.track))).items;
+    } else if (parts.first == 'artist') {
+      rows = (await queryArtists(exact(MusicResourceKind.artist))).items;
+    } else if (parts.first == 'album') {
+      rows = (await queryAlbums(exact(MusicResourceKind.album))).items;
+    } else {
+      return empty;
+    }
+    for (final row in rows) {
+      if (row.ref.id != parts.last) continue;
+      final data = row.extra['artwork'];
+      if (data is! Map) return empty;
+      final cover = ArtworkReference.fromWire(item.sourceId, data);
+      if (cover.ref.id == item.id &&
+          cover.version == query.artworkVersion &&
+          cover.rendition == query.artworkRendition)
+        return Page<ArtworkReference>([cover]);
+    }
+    return empty;
   }
 
   @override

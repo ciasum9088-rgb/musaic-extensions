@@ -1,5 +1,12 @@
 # Musaic 音乐源扩展
 
+## 封面协议
+
+七个音乐源均声明 `MusicCapability.artwork`。公开目录通过 `extra.artwork` 交付 `ArtworkReference`。宿主续取时，插件按资源 ID 重新请求详情，只有版本和规格一致才返回最新地址。波点公开歌单会重新查询推荐列表，私人歌单只提供账号范围内的地址。
+
+Spotify 使用图片 ID 标记版本。其余六个源以图片路径标记版本，忽略查询参数中的临时签名。路径变化时需刷新目录。同一路径原地替换的图片无法仅凭路径区分。路径为空或编码后超过协议的 256 字符上限时，保留原图片地址，不支持续取。中转服务内部的 `artworkUrl` 字段保持不变。
+
+
 ## macOS 打包与安装
 
 将 `musaic` 和 `musaic-extensions` 放在同一个父目录，使用 Musaic 指定的 Flutter（包含 Dart）版本，见 `../musaic/mise.toml`。如果使用 mise，可在 `musaic` 目录执行 `mise install`，并确认终端中 `dart --version` 可用。
@@ -68,12 +75,12 @@ QQ、网易云、酷狗和汽水通过播放器 Provider 访问真实访客服�
 
 ```powershell
 .\tool\test_windows.ps1 -Ids bodian,netease,qq,kugou,qishui
-.\tool\test_windows.ps1 -Ids spotify,ytm -SystemProxy
+.\tool\test_windows.ps1 -Ids spotify,ytm
 ```
 
 [脚本](tool/test_windows.ps1)通过真实 Musaic 服务打开 Windows 安装目录中的签名包。测试仅在内存中选择音源和授予规则，不读取账号，不改实际偏好。使用真实 HTTP、播放器曲库、歌词解析器及 Windows Media Foundation。测试只解码试听，不通过扬声器播放。缺少预期数据会返回非零状态。平台内容和网络情况会改变结果。
 
-Windows 和 macOS 在「实验室 → 插件详情 → 网络访问」中可单独开启「使用系统代理」，**默认关闭**。脚本的 `-SystemProxy` 只对 Spotify 和 YouTube Music 的测试会话启用。支持系统手动配置的 HTTP 代理，未接入 PAC、SOCKS 或代理认证。macOS 原生接口尚未实机验证。详见权限模型（`../musaic/musaic_extension/docs/permission-model.md`）。
+访客测试沿用宿主的系统代理设置。
 
 ## 验证三家直连包
 

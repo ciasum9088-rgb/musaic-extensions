@@ -131,6 +131,11 @@ class SpotifyExtension
     if (owner == null || owner.kind == MusicResourceKind.artwork) {
       return const Page<ArtworkReference>([]);
     }
+    if (owner.kind == MusicResourceKind.playlist &&
+        owner.scope == ResourceScope.catalog &&
+        await _context.isSignedIn()) {
+      return const Page<ArtworkReference>([]);
+    }
     final row = await _details(owner);
     final title = _text(row['name']);
     if (title == null || !_matches(title, query.text.trim().toLowerCase())) {
@@ -139,21 +144,15 @@ class SpotifyExtension
     final images = owner.kind == MusicResourceKind.track
         ? _map(row['album'])['images']
         : row['images'];
-    final url = _image(images);
-    if (url == null) return const Page<ArtworkReference>([]);
-    return Page<ArtworkReference>([
-      ArtworkReference(
-        ResourceId(
-          'spotify',
-          MusicResourceKind.artwork,
-          '${owner.kind.name}:${owner.id}',
-          scope: owner.scope ?? _scope(owner.kind),
-        ),
-        url,
-      ),
-    ]);
+    final cover = _cover(owner, images);
+    if (cover == null ||
+        (query.artworkVersion != null &&
+            (query.artworkVersion != cover.version ||
+                query.artworkRendition != cover.rendition))) {
+      return const Page<ArtworkReference>([]);
+    }
+    return Page<ArtworkReference>([cover]);
   }
-
 
   @override
   Future<Page<CatalogItem>> queryFavorites(
@@ -470,6 +469,35 @@ String? _image(Object? images) {
   return null;
 }
 
+ArtworkReference? _cover(ResourceId owner, Object? images) {
+  final url = _image(images);
+  if (url == null) return null;
+  final scope = owner.scope ?? _scope(owner.kind);
+  final path = Uri.parse(url).path;
+  final version =
+      scope == ResourceScope.catalog &&
+          RegExp(r'^/image/[a-zA-Z0-9][a-zA-Z0-9._-]{0,255}$').hasMatch(path)
+      ? path.substring(7)
+      : null;
+  return ArtworkReference(
+    ResourceId(
+      'spotify',
+      MusicResourceKind.artwork,
+      '${owner.kind.name}:${owner.id}',
+      scope: scope,
+    ),
+    url,
+    version: version,
+    rendition: version == null ? null : 'primary',
+  );
+}
+
+Object? _artwork(ResourceId owner, Object? images) {
+  final cover = _cover(owner, images);
+  if (cover == null) return null;
+  return cover.version == null ? cover.url : cover.toWire();
+}
+
 String? _credits(Object? value) {
   if (value is! List) return null;
   final names = <String>[];
@@ -496,7 +524,7 @@ Track? _track(Map row, {ResourceId? album}) {
     album: _ref(parent, MusicResourceKind.album) ?? album,
     extra: {
       'sourceUrl': _sourceUrl(ref),
-      'artworkUrl': _image(parent['images']),
+      'artwork': _artwork(ref, parent['images']),
       'artist': _credits(row['artists']),
       'durationMs': row['duration_ms'],
       'albumTitle': _text(parent['name']),
@@ -512,7 +540,10 @@ Artist? _artist(Map row) {
   return Artist(
     ref,
     name,
-    extra: {'sourceUrl': _sourceUrl(ref), 'artworkUrl': _image(row['images'])},
+    extra: {
+      'sourceUrl': _sourceUrl(ref),
+      'artwork': _artwork(ref, row['images']),
+    },
   );
 }
 
@@ -526,7 +557,7 @@ Album? _album(Map row) {
     extra: {
       'sourceUrl': _sourceUrl(ref),
       'artist': _credits(row['artists']),
-      'artworkUrl': _image(row['images']),
+      'artwork': _artwork(ref, row['images']),
       'releaseDate': _text(row['release_date']),
       'trackCount': row['total_tracks'],
     },
@@ -551,7 +582,7 @@ Playlist? _playlist(Map row) {
     name,
     extra: {
       'sourceUrl': _sourceUrl(ref),
-      'artworkUrl': _image(row['images']),
+      'artwork': _artwork(ref, row['images']),
       'trackCount': _map(row['items'] ?? row['tracks'])['total'],
     },
   );

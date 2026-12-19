@@ -11,6 +11,8 @@ import 'package:musaic_extension_runtime/musaic_extension_runtime.dart';
 import 'package:musaic_extension_runtime_flutter_eval/musaic_extension_runtime_flutter_eval.dart';
 import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 
+import '../../_public_catalog/test/artwork_fixture.dart';
+
 Future<void> main(List<String> args) async {
   final live = args.isNotEmpty;
   final signed = live
@@ -83,9 +85,10 @@ Future<void> main(List<String> args) async {
       final list = lists.items.single;
       _expect(
         list.ref.scope == ResourceScope.catalog &&
-            list.extra['artworkUrl'] != null,
+            list.extra['artwork'] != null,
         'Public playlist',
       );
+      await verifyRenewal(instance, list);
       final moreLists = await instance.queryPlaylists(
         CatalogQuery(text: '推荐', limit: 1, cursor: lists.nextCursor!),
       );
@@ -121,7 +124,11 @@ Future<void> main(List<String> args) async {
       'Clearing search reloaded default catalog',
     );
     _expect(page.items.length == 2, 'Expected two search results');
-    final artwork = page.items.first.extra['artworkUrl'] as String;
+    final artwork = ArtworkReference.fromWire(
+      'bodian',
+      page.items.first.extra['artwork'],
+    ).url;
+    if (!live) await verifyRenewal(instance, page.items.first);
     _expect(
       !host.network.permits('GET', artwork),
       'Guest may not read a cover',
@@ -271,7 +278,8 @@ Future<void> main(List<String> args) async {
         final fresh = await runtime.load(artifact, details);
         final user = reopened.savedUser!;
         _expect(
-          await details.call('protocolDevice', '') == await host.call('protocolDevice', ''),
+          await details.call('protocolDevice', '') ==
+              await host.call('protocolDevice', ''),
           'Protocol device changed after reopening',
         );
         _expect(
@@ -350,7 +358,8 @@ Future<void> main(List<String> args) async {
       final mine = created.items.single;
       _expect(
         mine.ref.scope == ResourceScope.account &&
-            (mine as Playlist).title == '自建歌单',
+            (mine as Playlist).title == '自建歌单' &&
+            mine.extra['artwork'] == 'https://image.example.org/private/555',
         'Missing created playlist',
       );
       final beforeSaved = upstream.personalPaths.length;
@@ -523,7 +532,12 @@ class _Bodian {
       case '/api/service/playlist/userCreate':
         return _ok({
           'playLists': [
-            {'id': 555, 'name': '自建歌单', 'musicCount': 1},
+            {
+              'id': 555,
+              'name': '自建歌单',
+              'musicCount': 1,
+              'pic': 'https://image.example.org/private/555',
+            },
           ],
         });
       case '/api/service/playlist/555/musicList':

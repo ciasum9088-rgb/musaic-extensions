@@ -5,6 +5,8 @@ import 'package:musaic_extension_runtime/musaic_extension_runtime.dart';
 import 'package:musaic_extension_runtime_flutter_eval/musaic_extension_runtime_flutter_eval.dart';
 import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 
+import 'artwork_fixture.dart';
+
 void check(bool ok, String message) {
   if (!ok) throw StateError(message);
 }
@@ -76,7 +78,10 @@ Future<void> main(List<String> args) async {
         'Expected recommendations',
       );
       if (!live && id != 'kugou') {
-        final url = featured.items.single.extra['artworkUrl'] as String;
+        final url = ArtworkReference.fromWire(
+          id,
+          featured.items.single.extra['artwork'],
+        ).url;
         check(
           id == 'qq'
               ? url.contains('T002R500x500')
@@ -100,6 +105,7 @@ Future<void> main(List<String> args) async {
         count == afterHome && (live || count == 1),
         'Shared recommendations',
       );
+      if (!live) await verifyRenewal(instance, featured.items.single);
       await rejected(
         () => instance.queryArtists(
           CatalogQuery(limit: 1, cursor: featured.nextCursor),
@@ -379,6 +385,7 @@ Map kugou(Uri url, String? body) {
   const album = {'album_id': 81, 'album_name': '专辑'};
   const song = {
     'FileHash': _hash,
+    'sizable_cover': 'https://img.kugou.com/{size}/41.jpg',
     'SongName': '曲目',
     'AlbumID': 81,
     'AlbumName': '专辑',

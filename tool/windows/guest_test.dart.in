@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:musaic/features/lyrics/lyrics_formats.dart';
-import 'package:musaic/services/extensions/extension_artwork.dart';
 import 'package:musaic/services/extensions/extension_library.dart';
 import 'package:musaic/services/extensions/extension_audio.dart';
 import 'package:musaic/services/extensions/extension_music_provider.dart';
@@ -54,7 +53,6 @@ void main() {
       print(
         '$id installed ${entry.version}, ${entry.networkPermissionCount} rules',
       );
-      await lib.select(id);
       Future<ExtensionSession> open(ExtensionSessionPurpose purpose) =>
           ExtensionSession.open(
             lib,
@@ -75,17 +73,13 @@ void main() {
           if (id == 'bodian' && i > 2 || id == 'spotify' && i != 6) continue;
           await details.setNetworkGrant(i, true);
         }
-        expect(lib.usesSystemProxy(entry), isFalse);
-        if ((id == 'spotify' || id == 'ytm') &&
-            Platform.environment['MUSAIC_TEST_SYSTEM_PROXY'] == '1') {
-          await lib.setNetworkGrants(
-            entry,
-            await lib.networkGrants(entry),
-            systemProxy: true,
-          );
-        }
-        print('$id use system proxy=${lib.usesSystemProxy(entry)}');
-        final provider = ExtensionMusicProvider(lib, id, store: Memory());
+        final provider = ExtensionMusicProvider(
+          lib,
+          id,
+          isSelected: () => true,
+          recordingFor: (_, _) async => null,
+          store: Memory(),
+        );
         await provider.initialize();
         addTearDown(provider.dispose);
         if (id == 'spotify') {
@@ -197,14 +191,18 @@ void main() {
           expect(matches.items, isNotEmpty);
         }
         for (final item in home.items.take(4)) {
-          final cover = Uri.parse(item.artworkUrl!);
-          final bytes = await ExtensionArtwork.load(cover);
-          final codec = await ui.instantiateImageCodec(bytes!);
-          try {
-            (await codec.getNextFrame()).image.dispose();
-          } finally {
-            codec.dispose();
-          }
+          final access = lib.covers.authorize(item.artwork!);
+          expect(access, isNotNull);
+          final decoded = await access!.read((bytes) async {
+            final codec = await ui.instantiateImageCodec(bytes);
+            try {
+              (await codec.getNextFrame()).image.dispose();
+              return true;
+            } finally {
+              codec.dispose();
+            }
+          });
+          expect(decoded, isTrue);
         }
         final results = await provider.browse(MusicKind.song, text: query);
         final restored = await provider.browse(MusicKind.song);
@@ -280,7 +278,7 @@ void main() {
           );
           expect(lookup.first.id, song.ref.id);
           final payload = await calls.fetchLyrics(lookup.first.id);
-          final doc = await LyricsFormats().decode(payload!);
+          final doc = (await LyricsFormats().decode(payload!)).document;
           final timed = doc.lines
               .where(
                 (l) => l.timing.startUs != null && l.text.trim().isNotEmpty,

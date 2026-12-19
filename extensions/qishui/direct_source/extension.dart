@@ -25,11 +25,32 @@ const _common = <String, String>{
   'ac': 'wifi',
 };
 
+// Keep rotating query credentials out of the persisted cover identity.
+Object? _cover(ResourceId owner, Object? url) {
+  if (url is! String || owner.scope != ResourceScope.catalog) return url;
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.scheme != 'https' || uri.path.length < 2) return url;
+  final version = base64Url.encode(utf8.encode(uri.path)).replaceAll('=', '');
+  if (version.length > 256) return url;
+  return ArtworkReference(
+    ResourceId(
+      owner.sourceId,
+      MusicResourceKind.artwork,
+      '${owner.kind.name}:${owner.id}',
+      scope: ResourceScope.catalog,
+    ),
+    url,
+    version: version,
+    rendition: 'primary',
+  ).toWire();
+}
+
 class QishuiExtension
     implements
         MusicSourceExtension,
         PagedSearchCapability,
         TracksCapability,
+        ArtworkCapability,
         ArtistsCapability,
         LyricsCapability {
   late ExtensionContext _context;
@@ -145,23 +166,25 @@ class QishuiExtension
       if (name is String && name.isNotEmpty) names.add(name);
     }
     final ms = int.tryParse('${base['duration_ms']}') ?? 0;
+    final ref = _ref(MusicResourceKind.track, '${base['id'] ?? row['id']}');
     return Track(
-      _ref(MusicResourceKind.track, '${base['id'] ?? row['id']}'),
+      ref,
       base['name'] as String,
       extra: {
         'artist': names.join(' / '),
         if (ms > 0) 'durationMs': ms,
-        'artworkUrl': _image(_map(row['display_info'])['cover_url']),
+        'artwork': _cover(ref, _image(_map(row['display_info'])['cover_url'])),
       },
     );
   }
 
   Artist _artist(Map item) {
     final row = _map(item['base_info'] ?? item);
+    final ref = _ref(MusicResourceKind.artist, '${row['id']}');
     return Artist(
-      _ref(MusicResourceKind.artist, '${row['id']}'),
+      ref,
       row['name'] as String,
-      extra: {'artworkUrl': _image(row['url_avatar'])},
+      extra: {'artwork': _cover(ref, _image(row['url_avatar']))},
     );
   }
 
@@ -342,6 +365,48 @@ class QishuiExtension
           _track,
         ),
       );
+
+  @override
+  Future<Page<ArtworkReference>> queryArtwork(CatalogQuery query) async {
+    const empty = Page<ArtworkReference>([]);
+    final item = query.item;
+    if (item == null ||
+        item.scope != ResourceScope.catalog ||
+        item.sourceId != 'qishui' ||
+        item.kind != MusicResourceKind.artwork ||
+        query.artworkRendition != 'primary' ||
+        query.artworkVersion == null)
+      return empty;
+    final parts = item.id.split(':');
+    if (parts.length != 2 || parts.last.isEmpty) return empty;
+    CatalogQuery exact(MusicResourceKind kind) => CatalogQuery(
+      item: ResourceId(
+        'qishui',
+        kind,
+        parts.last,
+        scope: ResourceScope.catalog,
+      ),
+    );
+    final List<MusicEntity> rows;
+    if (parts.first == 'track') {
+      rows = (await queryTracks(exact(MusicResourceKind.track))).items;
+    } else if (parts.first == 'artist') {
+      rows = (await queryArtists(exact(MusicResourceKind.artist))).items;
+    } else {
+      return empty;
+    }
+    for (final row in rows) {
+      if (row.ref.id != parts.last) continue;
+      final data = row.extra['artwork'];
+      if (data is! Map) return empty;
+      final cover = ArtworkReference.fromWire(item.sourceId, data);
+      if (cover.ref.id == item.id &&
+          cover.version == query.artworkVersion &&
+          cover.rendition == query.artworkRendition)
+        return Page<ArtworkReference>([cover]);
+    }
+    return empty;
+  }
 
   @override
   Future<Page<Track>> queryTracks(CatalogQuery query) async {

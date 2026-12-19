@@ -77,6 +77,7 @@ const config = ExtensionConfig(
     MusicCapability.search,
     MusicCapability.pagedSearch,
     MusicCapability.tracks,
+    MusicCapability.artwork,
     MusicCapability.artists,
     ${spec.supportsAlbums ? 'MusicCapability.albums,' : ''}
     MusicCapability.lyrics,
@@ -119,6 +120,10 @@ ${media.map((url) => "    NetworkPermission(origin: ${_literal(url)}, methods: [
         .replaceFirst(
           'const _supportsAlbums = true;',
           'const _supportsAlbums = false;',
+        )
+        .replaceFirst(
+          'rows = (await queryAlbums(exact(MusicResourceKind.album))).items;',
+          'return empty;',
         )
         .replaceFirst(RegExp(r'^ +AlbumsCapability,\r?\n', multiLine: true), '')
         .replaceFirst(

@@ -7,8 +7,11 @@ import 'package:musaic_extension_compiler/musaic_extension_compiler.dart';
 import 'package:musaic_extension_runtime/musaic_extension_runtime.dart';
 import 'package:musaic_extension_runtime_flutter_eval/musaic_extension_runtime_flutter_eval.dart';
 import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
+
 import 'package:musaic_public_catalog/fixture.dart';
 import 'package:musaic_qishui_extension/qishui_catalog.dart';
+
+import '../../_public_catalog/test/artwork_fixture.dart';
 
 const _first = '7706108032708036627';
 const _second = '7711446756395255843';
@@ -223,10 +226,14 @@ Future<void> _verifyDirect(File package, {required bool live}) async {
     _expect(featured.nextCursor != null, 'Expected home songs');
     if (!live)
       _expect(
-        featured.items.single.extra['artworkUrl'] ==
+        ArtworkReference.fromWire(
+              'qishui',
+              featured.items.single.extra['artwork'],
+            ).url ==
             'https://p3-luna.douyinpic.com/img/sample~tplv-test-image.webp',
         'Request WebP cover',
       );
+    if (!live) await verifyRenewal(instance, featured.items.single);
     final next = await instance.queryTracks(
       CatalogQuery(limit: 1, cursor: featured.nextCursor!),
     );

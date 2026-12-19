@@ -7,6 +7,8 @@ import 'package:musaic_extension_runtime/musaic_extension_runtime.dart';
 import 'package:musaic_extension_runtime_flutter_eval/musaic_extension_runtime_flutter_eval.dart';
 import 'package:musaic_extension_sdk/musaic_extension_sdk.dart';
 
+import '../../_public_catalog/test/artwork_fixture.dart';
+
 const _song = '5NV6Rdv1a3I';
 const _secondSong = 'NF-kLy44Hls';
 const _thirdSong = 'zKSsP2084nU';
@@ -126,6 +128,8 @@ Future<void> main(List<String> args) async {
           requests == 1,
       'Shared home response',
     );
+    final renewed = await verifyRenewal(instance, firstHome.items.single);
+    _check(renewed.url.endsWith('?sig=new'), 'Fresh signed URL');
     for (final link in [
       'https://music.youtube.com/watch?v=$_song&si=discard',
       'https://youtu.be/$_song',
@@ -256,6 +260,9 @@ Object _respond(String endpoint, Map body) {
       'queue': {
         'playlistPanelVideoRenderer': {
           'videoId': _song,
+          'thumbnails': [
+            {'url': 'https://i.ytimg.com/vi/$_song/hq.jpg?sig=new'},
+          ],
           'title': _text('Get Lucky'),
           'lengthText': _text('4:09'),
         },
@@ -348,6 +355,9 @@ Object _respond(String endpoint, Map body) {
 Map _trackRow(String id, String title) => {
   'musicResponsiveListItemRenderer': {
     'playlistItemData': {'videoId': id},
+    'thumbnails': [
+      {'url': 'https://i.ytimg.com/vi/$id/hq.jpg?sig=old'},
+    ],
     'flexColumns': [
       _column(title),
       {

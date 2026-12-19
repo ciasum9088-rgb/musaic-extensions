@@ -4,7 +4,7 @@ const config = ExtensionConfig(
   apiVersion: 2,
   id: 'spotify',
   name: 'Spotify',
-  version: '1.3.1',
+  version: '1.3.2',
   author: 'Musaic',
   icon: 'icon.png',
   entrypoint: 'SpotifyExtension',
